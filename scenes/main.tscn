@@ -1,0 +1,381 @@
+[gd_scene format=3 uid="uid://b5ictqvi2mc7a"]
+
+[ext_resource type="Script" uid="uid://csvco5kih7jxq" path="res://scripts/ui/main.gd" id="1_sugp2"]
+[ext_resource type="Script" uid="uid://bv8vw2kwumsxl" path="res://scripts/ui/cube_view.gd" id="2_jyhfs"]
+[ext_resource type="Script" uid="uid://6o5gg00qonie" path="res://scripts/ui/game_hud.gd" id="3_tbgi4"]
+[ext_resource type="PackedScene" uid="uid://cvc5m768a5dwn" path="res://scenes/settings_menu.tscn" id="4_jyhfs"]
+[ext_resource type="PackedScene" path="res://scenes/shop_panel.tscn" id="5_tbgi4"]
+
+[node name="Main" type="Node2D" unique_id=1444073524]
+script = ExtResource("1_sugp2")
+
+[node name="FeltBackground" type="ColorRect" parent="." unique_id=2085048273]
+z_index = -10
+offset_right = 1920.0
+offset_bottom = 1080.0
+mouse_filter = 2
+color = Color(0.05882353, 0.101960786, 0.14117648, 1)
+
+[node name="CubeStage" type="Node2D" parent="." unique_id=492371637]
+
+[node name="CubeView" type="Node2D" parent="CubeStage" unique_id=93705810]
+script = ExtResource("2_jyhfs")
+
+[node name="HUD" type="CanvasLayer" parent="." unique_id=1697296318]
+script = ExtResource("3_tbgi4")
+
+[node name="Root" type="Control" parent="HUD" unique_id=236528951]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="TopMargin" type="MarginContainer" parent="HUD/Root" unique_id=1237627297]
+layout_mode = 0
+anchor_right = 1.0
+mouse_filter = 2
+theme_override_constants/margin_left = 16
+theme_override_constants/margin_top = 14
+theme_override_constants/margin_right = 16
+theme_override_constants/margin_bottom = 8
+
+[node name="TopBarPanel" type="PanelContainer" parent="HUD/Root/TopMargin" unique_id=922701198]
+custom_minimum_size = Vector2(0, 86)
+layout_mode = 2
+
+[node name="TopBarPadding" type="MarginContainer" parent="HUD/Root/TopMargin/TopBarPanel" unique_id=275268756]
+layout_mode = 2
+theme_override_constants/margin_left = 14
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 14
+theme_override_constants/margin_bottom = 10
+
+[node name="TopRow" type="HBoxContainer" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding" unique_id=528741766]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="RoundCard" type="PanelContainer" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow" unique_id=711617575]
+custom_minimum_size = Vector2(128, 0)
+layout_mode = 2
+
+[node name="VBox" type="VBoxContainer" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/RoundCard" unique_id=1937524432]
+layout_mode = 2
+theme_override_constants/separation = 2
+alignment = 1
+
+[node name="Caption" type="Label" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/RoundCard/VBox" unique_id=1551627225]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.5137255, 0.58431375, 0.654902, 1)
+theme_override_font_sizes/font_size = 11
+text = "ЭТАП 1 / 7"
+horizontal_alignment = 1
+
+[node name="RoundLabel" type="Label" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/RoundCard/VBox" unique_id=811383848]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.9607843, 0.9647059, 0.98039216, 1)
+theme_override_font_sizes/font_size = 20
+text = "Ребро I"
+horizontal_alignment = 1
+
+[node name="TargetCard" type="PanelContainer" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow" unique_id=418910474]
+custom_minimum_size = Vector2(140, 0)
+layout_mode = 2
+
+[node name="VBox" type="VBoxContainer" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/TargetCard" unique_id=120951236]
+layout_mode = 2
+theme_override_constants/separation = 2
+alignment = 1
+
+[node name="Caption" type="Label" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/TargetCard/VBox" unique_id=955064179]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.5137255, 0.58431375, 0.654902, 1)
+theme_override_font_sizes/font_size = 11
+text = "ЦЕЛЬ УРОВНЯ"
+horizontal_alignment = 1
+
+[node name="TargetLabel" type="Label" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/TargetCard/VBox" unique_id=714400855]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.9764706, 0.7921569, 0.14117648, 1)
+theme_override_font_sizes/font_size = 22
+text = "150"
+horizontal_alignment = 1
+
+[node name="ScoreCard" type="PanelContainer" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow" unique_id=1111299908]
+custom_minimum_size = Vector2(156, 0)
+layout_mode = 2
+
+[node name="VBox" type="VBoxContainer" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/ScoreCard" unique_id=2078263042]
+layout_mode = 2
+theme_override_constants/separation = 2
+alignment = 1
+
+[node name="Caption" type="Label" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/ScoreCard/VBox" unique_id=761052945]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.5137255, 0.58431375, 0.654902, 1)
+theme_override_font_sizes/font_size = 11
+text = "ТЕКУЩИЕ ОЧКИ"
+horizontal_alignment = 1
+
+[node name="ScoreLabel" type="Label" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/ScoreCard/VBox" unique_id=1068231959]
+layout_mode = 2
+theme_override_colors/font_color = Color(0, 0.8235294, 0.827451, 1)
+theme_override_font_sizes/font_size = 24
+text = "0"
+horizontal_alignment = 1
+
+[node name="FormulaCard" type="PanelContainer" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow" unique_id=886171596]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="VBox" type="VBoxContainer" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/FormulaCard" unique_id=826352153]
+layout_mode = 2
+theme_override_constants/separation = 4
+alignment = 1
+
+[node name="ComboBanner" type="Label" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/FormulaCard/VBox" unique_id=1873408290]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.78431374, 0.8392157, 0.8980392, 1)
+theme_override_font_sizes/font_size = 13
+text = "Сделайте поворот слоя"
+horizontal_alignment = 1
+
+[node name="PillRow" type="HBoxContainer" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/FormulaCard/VBox" unique_id=674023513]
+layout_mode = 2
+theme_override_constants/separation = 8
+alignment = 1
+
+[node name="ChipsPill" type="PanelContainer" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/FormulaCard/VBox/PillRow" unique_id=2057473567]
+custom_minimum_size = Vector2(72, 28)
+layout_mode = 2
+
+[node name="ChipsLabel" type="Label" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/FormulaCard/VBox/PillRow/ChipsPill" unique_id=105955088]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 18
+text = "0"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="TimesLabel" type="Label" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/FormulaCard/VBox/PillRow" unique_id=728517676]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.9607843, 0.9647059, 0.98039216, 1)
+theme_override_font_sizes/font_size = 18
+text = "×"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="MultPill" type="PanelContainer" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/FormulaCard/VBox/PillRow" unique_id=2030007999]
+custom_minimum_size = Vector2(72, 28)
+layout_mode = 2
+
+[node name="MultLabel" type="Label" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/FormulaCard/VBox/PillRow/MultPill" unique_id=2063468375]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 18
+text = "0"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="MovesCard" type="PanelContainer" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow" unique_id=1844949461]
+custom_minimum_size = Vector2(124, 0)
+layout_mode = 2
+
+[node name="VBox" type="VBoxContainer" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/MovesCard" unique_id=798677826]
+layout_mode = 2
+theme_override_constants/separation = 2
+alignment = 1
+
+[node name="Caption" type="Label" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/MovesCard/VBox" unique_id=1851397719]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.5137255, 0.58431375, 0.654902, 1)
+theme_override_font_sizes/font_size = 11
+text = "ХОДЫ"
+horizontal_alignment = 1
+
+[node name="MovesLabel" type="Label" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/MovesCard/VBox" unique_id=958108900]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.4392157, 0.6313726, 1, 1)
+theme_override_font_sizes/font_size = 22
+text = "5 / 5"
+horizontal_alignment = 1
+
+[node name="ResetButton" type="Button" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow" unique_id=1106917921]
+custom_minimum_size = Vector2(200, 0)
+layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 14
+text = "Новый забег"
+
+[node name="SettingsButton" type="Button" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow" unique_id=679849499]
+custom_minimum_size = Vector2(48, 0)
+layout_mode = 2
+tooltip_text = "Настройка куба (Esc)"
+focus_mode = 0
+
+[node name="LegendPanel" type="PanelContainer" parent="HUD/Root" unique_id=1444218567]
+custom_minimum_size = Vector2(278, 0)
+layout_mode = 0
+offset_left = 18.0
+offset_top = 132.0
+offset_right = 296.0
+offset_bottom = 340.0
+
+[node name="Pad" type="MarginContainer" parent="HUD/Root/LegendPanel" unique_id=1431323999]
+layout_mode = 2
+theme_override_constants/margin_left = 14
+theme_override_constants/margin_top = 12
+theme_override_constants/margin_right = 14
+theme_override_constants/margin_bottom = 12
+
+[node name="List" type="VBoxContainer" parent="HUD/Root/LegendPanel/Pad" unique_id=885858434]
+layout_mode = 2
+theme_override_constants/separation = 7
+
+[node name="Title" type="Label" parent="HUD/Root/LegendPanel/Pad/List" unique_id=1245670502]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.9764706, 0.7921569, 0.14117648, 1)
+theme_override_font_sizes/font_size = 14
+text = "КОМБИНАЦИИ"
+
+[node name="FullRule" type="Label" parent="HUD/Root/LegendPanel/Pad/List" unique_id=1527574418]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.9254902, 0.9411765, 0.94509804, 1)
+theme_override_font_sizes/font_size = 13
+text = "• Полная грань (9): 150 × 8"
+
+[node name="CrossRule" type="Label" parent="HUD/Root/LegendPanel/Pad/List" unique_id=1481619312]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.9254902, 0.9411765, 0.94509804, 1)
+theme_override_font_sizes/font_size = 13
+text = "• Двойной ряд (6): 50 × 3"
+
+[node name="LineRule" type="Label" parent="HUD/Root/LegendPanel/Pad/List" unique_id=1857957057]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.9254902, 0.9411765, 0.94509804, 1)
+theme_override_font_sizes/font_size = 13
+text = "• Линия (3 в ряд): 20 × 2"
+
+[node name="PairRule" type="Label" parent="HUD/Root/LegendPanel/Pad/List" unique_id=1236708521]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.4392157, 0.6313726, 1, 1)
+theme_override_font_sizes/font_size = 13
+text = "• Пара (2 рядом): 5 × 1"
+
+[node name="HintRule" type="Label" parent="HUD/Root/LegendPanel/Pad/List" unique_id=293467340]
+custom_minimum_size = Vector2(246, 0)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.5137255, 0.58431375, 0.654902, 1)
+theme_override_font_sizes/font_size = 12
+text = "Приоритет сверху вниз; учитываются все 27 видимых клеток"
+autowrap_mode = 2
+
+[node name="ExtraRule" type="Label" parent="HUD/Root/LegendPanel/Pad/List" unique_id=405179603]
+layout_mode = 2
+text = "• Доп. клетка цвета: +5 и +0.1 / +0.2 / +0.3×"
+
+[node name="ComboLogPanel" type="PanelContainer" parent="HUD/Root" unique_id=1855167964]
+custom_minimum_size = Vector2(268, 0)
+layout_mode = 0
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -286.0
+offset_top = 132.0
+offset_right = -18.0
+offset_bottom = 320.0
+
+[node name="Pad" type="MarginContainer" parent="HUD/Root/ComboLogPanel" unique_id=15079433]
+layout_mode = 2
+theme_override_constants/margin_left = 14
+theme_override_constants/margin_top = 12
+theme_override_constants/margin_right = 14
+theme_override_constants/margin_bottom = 12
+
+[node name="VBox" type="VBoxContainer" parent="HUD/Root/ComboLogPanel/Pad" unique_id=1036685218]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Title" type="Label" parent="HUD/Root/ComboLogPanel/Pad/VBox" unique_id=667019891]
+layout_mode = 2
+theme_override_colors/font_color = Color(0, 0.8235294, 0.827451, 1)
+theme_override_font_sizes/font_size = 14
+text = "ПОСЛЕДНИЙ ХОД"
+
+[node name="ComboLogLabel" type="RichTextLabel" parent="HUD/Root/ComboLogPanel/Pad/VBox" unique_id=270311228]
+custom_minimum_size = Vector2(240, 120)
+layout_mode = 2
+size_flags_vertical = 3
+bbcode_enabled = true
+text = "Сделайте ход"
+fit_content = true
+
+[node name="BottomBar" type="MarginContainer" parent="HUD/Root" unique_id=900704974]
+layout_mode = 0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+theme_override_constants/margin_bottom = 16
+
+[node name="HBox" type="HBoxContainer" parent="HUD/Root/BottomBar" unique_id=514736553]
+layout_mode = 2
+alignment = 1
+
+[node name="UnfoldButton" type="Button" parent="HUD/Root/BottomBar/HBox" unique_id=1263919087]
+custom_minimum_size = Vector2(260, 40)
+layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 15
+text = "Развернуть куб (Пробел)"
+
+[node name="ResultOverlay" type="PanelContainer" parent="HUD/Root" unique_id=362219751]
+visible = false
+custom_minimum_size = Vector2(380, 210)
+layout_mode = 0
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+
+[node name="Pad" type="MarginContainer" parent="HUD/Root/ResultOverlay" unique_id=1573719012]
+layout_mode = 2
+theme_override_constants/margin_left = 24
+theme_override_constants/margin_top = 22
+theme_override_constants/margin_right = 24
+theme_override_constants/margin_bottom = 22
+
+[node name="VBox" type="VBoxContainer" parent="HUD/Root/ResultOverlay/Pad" unique_id=704390713]
+layout_mode = 2
+theme_override_constants/separation = 14
+alignment = 1
+
+[node name="ResultTitle" type="Label" parent="HUD/Root/ResultOverlay/Pad/VBox" unique_id=2042378367]
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "РАУНД ПРОЙДЕН!"
+horizontal_alignment = 1
+
+[node name="ResultDetails" type="Label" parent="HUD/Root/ResultOverlay/Pad/VBox" unique_id=204454501]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.78431374, 0.8392157, 0.8980392, 1)
+theme_override_font_sizes/font_size = 15
+text = "Набрано 250 из 250 очков"
+horizontal_alignment = 1
+
+[node name="ResultActionButton" type="Button" parent="HUD/Root/ResultOverlay/Pad/VBox" unique_id=884474533]
+custom_minimum_size = Vector2(220, 44)
+layout_mode = 2
+size_flags_horizontal = 4
+focus_mode = 0
+theme_override_font_sizes/font_size = 16
+text = "Следующий раунд"
+
+[node name="SettingsMenu" parent="HUD/Root" unique_id=1624904633 instance=ExtResource("4_jyhfs")]
+layout_mode = 1
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="ShopPanel" parent="HUD/Root" unique_id=1960926235 instance=ExtResource("5_tbgi4")]
+layout_mode = 1

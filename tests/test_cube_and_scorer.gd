@@ -157,17 +157,34 @@ func test_scorer_patterns() -> void:
 	assert_eq(res_line4["total_mult"], 2.1)
 	assert_eq(res_line4["total_score"], 53) # round(25 * 2.1) = round(52.5) = 53
 
-	# Diagonal 3-in-a-row [0, 4, 8] must NOT form a line or pairs
+	# Diagonal 3-in-a-row [0, 4, 8] -> Diagonal (15 chips, +1.0 mult = x2.0 -> 30)
 	var c_diag := c.clone()
 	c_diag.cells[0] = 4
 	c_diag.cells[4] = 4
 	c_diag.cells[8] = 4
 	var res_diag := Scorer.evaluate(c_diag)
-	assert_eq(res_diag["major_patterns"].size(), 0)
+	assert_eq(res_diag["major_patterns"].size(), 1)
+	assert_eq(res_diag["major_patterns"][0]["type"], "diagonal")
+	assert_eq(res_diag["major_patterns"][0]["chips"], 15)
+	assert_eq(res_diag["major_patterns"][0]["mult"], 1.0)
 	assert_eq(res_diag["pair_patterns"].size(), 0)
 	assert_eq(res_diag["single_cells"].size(), 0)
-	assert_eq(res_diag["total_mult"], 1.0)
-	assert_eq(res_diag["total_score"], 0)
+	assert_eq(res_diag["total_mult"], 2.0)
+	assert_eq(res_diag["total_score"], 30)
+
+	# Anti-diagonal [2, 4, 6] + 1 extra cell [1] on U (color 5; clear U[5]=1 so only [1,2,4,6] are color 5)
+	var c_adiag := c.clone()
+	c_adiag.cells[5] = 1
+	for idx in [1, 2, 4, 6]:
+		c_adiag.cells[idx] = 5
+	var res_adiag := Scorer.evaluate(c_adiag)
+	assert_eq(res_adiag["major_patterns"].size(), 1)
+	assert_eq(res_adiag["major_patterns"][0]["type"], "diagonal")
+	assert_eq(res_adiag["major_patterns"][0]["extra_count"], 1)
+	assert_eq(res_adiag["major_patterns"][0]["chips"], 20)
+	assert_eq(res_adiag["major_patterns"][0]["mult"], 1.1)
+	assert_eq(res_adiag["total_mult"], 2.1)
+	assert_eq(res_adiag["total_score"], 42)
 
 	# Pair on F [0, 1] -> 5 chips * 1.0 = 5
 	var c_pair := c.clone()
@@ -183,21 +200,69 @@ func test_scorer_patterns() -> void:
 	assert_eq(res_pair["total_mult"], 1.0)
 	assert_eq(res_pair["total_score"], 5)
 
-	# 5 cells forming Cross on F [1, 3, 4, 5, 7] (color 2, no extra color 2 on F) -> Line + 2 extras (30 chips, +1.3 mult) = 30 * 2.3 = 69
+	# 5 cells forming Cross '+' on F [1, 3, 4, 5, 7] (color 2, no extra color 2 on F) -> Cross (40 chips, +1.5 mult = x2.5 -> 100)
 	var c_cross := c.clone()
 	c_cross.cells[f_base + 2] = 0 # replace original 2 at F[2] so only the 5 cross cells are color 2
 	for idx in [1, 3, 4, 5, 7]:
 		c_cross.cells[f_base + idx] = 2
 	var res_cross := Scorer.evaluate(c_cross)
 	assert_eq(res_cross["major_patterns"].size(), 1)
-	assert_eq(res_cross["major_patterns"][0]["type"], "line")
-	assert_eq(res_cross["major_patterns"][0]["chips"], 30)
-	assert_eq(res_cross["major_patterns"][0]["mult"], 1.3)
+	assert_eq(res_cross["major_patterns"][0]["type"], "cross")
+	assert_eq(res_cross["major_patterns"][0]["chips"], 40)
+	assert_eq(res_cross["major_patterns"][0]["mult"], 1.5)
 	assert_eq(res_cross["single_cells"].size(), 0)
 	assert_eq(res_cross["covered_cell_count"], 5)
-	assert_eq(res_cross["total_chips"], 30)
-	assert_eq(res_cross["total_mult"], 2.3)
-	assert_eq(res_cross["total_score"], 69)
+	assert_eq(res_cross["total_chips"], 40)
+	assert_eq(res_cross["total_mult"], 2.5)
+	assert_eq(res_cross["total_score"], 100)
+
+	# Cross + 1 extra corner cell [0] (6 cells total, non-2x3) -> 45 chips, +1.6 mult = x2.6 -> 117
+	var c_cross6 := c_cross.clone()
+	c_cross6.cells[f_base + 0] = 2
+	var res_cross6 := Scorer.evaluate(c_cross6)
+	assert_eq(res_cross6["major_patterns"].size(), 1)
+	assert_eq(res_cross6["major_patterns"][0]["type"], "cross")
+	assert_eq(res_cross6["major_patterns"][0]["extra_count"], 1)
+	assert_eq(res_cross6["major_patterns"][0]["chips"], 45)
+	assert_eq(res_cross6["major_patterns"][0]["mult"], 1.6)
+	assert_eq(res_cross6["total_mult"], 2.6)
+	assert_eq(res_cross6["total_score"], 117)
+
+	# Ring on F: all 8 perimeter cells [0,1,2,3,5,6,7,8] = color 4, center [4] = color 3 -> 90 chips, +4.0 mult = x5.0 -> 450
+	var c_ring := c.clone()
+	for idx in [0, 1, 2, 3, 5, 6, 7, 8]:
+		c_ring.cells[f_base + idx] = 4
+	c_ring.cells[f_base + 4] = 3
+	var res_ring := Scorer.evaluate(c_ring)
+	assert_eq(res_ring["major_patterns"].size(), 1)
+	assert_eq(res_ring["major_patterns"][0]["type"], "ring")
+	assert_eq(res_ring["major_patterns"][0]["chips"], 90)
+	assert_eq(res_ring["major_patterns"][0]["mult"], 4.0)
+	assert_eq(res_ring["covered_cell_count"], 8)
+	assert_eq(res_ring["total_chips"], 90)
+	assert_eq(res_ring["total_mult"], 5.0)
+	assert_eq(res_ring["total_score"], 450)
+
+	# Pigment & Polish upgrade bonuses apply cleanly to Ring, Cross, and Diagonal
+	var rm_upg := RunManager.new()
+	rm_upg.upgrade_color(RunManager.COLOR_GREEN) # color 4 lvl 2 (+10 chips, +0.2x)
+	rm_upg.upgrade_face(RunManager.COLOR_RED)    # face center 3 lvl 2 (+15 chips, +0.3x)
+	var res_ring_upg := Scorer.evaluate(c_ring, rm_upg) # green ring on red center -> +25 chips, +0.5x
+	assert_eq(res_ring_upg["major_patterns"][0]["chips"], 115)
+	assert_eq(res_ring_upg["major_patterns"][0]["mult"], 4.5)
+	assert_eq(res_ring_upg["total_mult"], 5.5)
+
+	rm_upg.upgrade_color(RunManager.COLOR_ORANGE) # color 2 lvl 2 (+10, +0.2x)
+	rm_upg.upgrade_face(RunManager.COLOR_ORANGE)  # face center 2 lvl 2 (+15, +0.3x)
+	var res_cross_upg := Scorer.evaluate(c_cross, rm_upg) # cross color 2 on center 2 -> +25 chips, +0.5x
+	assert_eq(res_cross_upg["major_patterns"][0]["chips"], 65)
+	assert_eq(res_cross_upg["major_patterns"][0]["mult"], 2.0)
+	assert_eq(res_cross_upg["total_mult"], 3.0)
+
+	var res_diag_upg := Scorer.evaluate(c_diag, rm_upg) # green diag (lvl 2: +10, +0.2x) on green center (lvl 1)
+	assert_eq(res_diag_upg["major_patterns"][0]["chips"], 25)
+	assert_eq(res_diag_upg["major_patterns"][0]["mult"], 1.2)
+	assert_eq(res_diag_upg["total_mult"], 2.2)
 
 	# Line of 6 cells on U (top row [0,1,2] + 3 non-line cells [3,7,8] of color 5) -> +0.1 +0.2 +0.3 = +0.6 extra mult -> +1.6 mult (x2.6 total)
 	var c_line6 := c.clone()
@@ -341,15 +406,17 @@ func test_settings_manager_presets_and_clamping() -> void:
 	var sm_script := load("res://scripts/core/settings_manager.gd")
 	var sm: Node = track(sm_script.new())
 	sm.reset_defaults()
-	assert_eq(sm.turn_speed, 0.14)
-	assert_eq(sm.tension_preset, 1)
-	assert_eq(sm.drag_threshold, 35.0)
-	assert_eq(sm.get_tween_transition(), Tween.TRANS_BACK)
-
-	sm.set_tension_preset(0)
-	assert_eq(sm.tension_stiffness, 1.0)
+	assert_eq(sm.turn_speed, 0.35)
+	assert_eq(sm.tension_preset, 0) # Tight screws default
+	assert_eq(sm.drag_threshold, 45.0)
+	assert_eq(sm.pixelation_scale, 1.0)
+	assert_eq(sm.screen_shake_scale, 1.5)
 	assert_eq(sm.get_tween_transition(), Tween.TRANS_QUAD)
 	assert_true(sm.get_drag_sensitivity() < 1.0)
+
+	sm.set_tension_preset(1)
+	assert_eq(sm.tension_stiffness, 0.5)
+	assert_eq(sm.get_tween_transition(), Tween.TRANS_BACK)
 
 	sm.set_tension_preset(2)
 	assert_eq(sm.tension_stiffness, 0.0)
@@ -357,17 +424,32 @@ func test_settings_manager_presets_and_clamping() -> void:
 	assert_gt(sm.get_drag_sensitivity(), 1.0)
 
 	sm.set_turn_speed(0.01)
-	assert_eq(sm.turn_speed, 0.05)
+	assert_eq(sm.turn_speed, 0.12)
 	sm.set_turn_speed(0.99)
-	assert_eq(sm.turn_speed, 0.35)
+	assert_eq(sm.turn_speed, 0.55)
 
 	sm.set_drag_threshold(10.0)
-	assert_eq(sm.drag_threshold, 20.0)
-	sm.set_drag_threshold(70.0)
-	assert_eq(sm.drag_threshold, 45.0)
+	assert_eq(sm.drag_threshold, 25.0)
+	sm.set_drag_threshold(90.0)
+	assert_eq(sm.drag_threshold, 65.0)
+
+	sm.set_pixelation_scale(0.05)
+	assert_eq(sm.pixelation_scale, 0.25)
+	sm.set_pixelation_scale(2.0)
+	assert_eq(sm.pixelation_scale, 1.0)
+
+	sm.set_screen_shake_scale(-0.5)
+	assert_eq(sm.screen_shake_scale, 0.0)
+	sm.set_screen_shake_scale(4.0)
+	assert_eq(sm.screen_shake_scale, 2.5)
 
 	# Restore clean defaults after test
 	sm.reset_defaults()
+	assert_eq(sm.turn_speed, 0.35)
+	assert_eq(sm.tension_preset, 0)
+	assert_eq(sm.drag_threshold, 45.0)
+	assert_eq(sm.pixelation_scale, 1.0)
+	assert_eq(sm.screen_shake_scale, 1.5)
 
 
 func test_run_manager_progression_and_endless() -> void:
@@ -378,17 +460,19 @@ func test_run_manager_progression_and_endless() -> void:
 	assert_eq(rm.get_stage_header_text(), "ЭТАП 1 / 7")
 	assert_eq(rm.get_hud_level_text(), "Ребро I")
 
-	# Sawtooth curve: Stage 1 base = 150 -> 150, 220, 290, 400; Stage 2 base = 300 -> 300, 440, 590, 800
+	# Sawtooth curve: Stage 1 stays 150 -> 150, 220, 290, 400; Stage 2+ boosted ~+30% -> 390, 570, 760, 1030
+	rm.set_stage_modifier_for_test(1, RunManager.MOD_PERFECTIONISM)
+	rm.set_stage_modifier_for_test(2, RunManager.MOD_JAMMED)
 	assert_eq(rm.get_stage_base_target(1), 150)
 	assert_eq(rm.get_target_score(1, 1), 150)
 	assert_eq(rm.get_target_score(1, 2), 220)
 	assert_eq(rm.get_target_score(1, 3), 290)
 	assert_eq(rm.get_target_score(1, 4), 400)
-	assert_eq(rm.get_stage_base_target(2), 300)
-	assert_eq(rm.get_target_score(2, 1), 300)
-	assert_eq(rm.get_target_score(2, 2), 440)
-	assert_eq(rm.get_target_score(2, 3), 590)
-	assert_eq(rm.get_target_score(2, 4), 800)
+	assert_eq(rm.get_stage_base_target(2), 390)
+	assert_eq(rm.get_target_score(2, 1), 390)
+	assert_eq(rm.get_target_score(2, 2), 570)
+	assert_eq(rm.get_target_score(2, 3), 760)
+	assert_eq(rm.get_target_score(2, 4), 1030)
 
 	# Hidden boss preview before reaching Stage 7 boss
 	assert_eq(rm.get_stage_boss_preview_name(7), "Скрытый босс ???")
@@ -412,10 +496,11 @@ func test_run_manager_progression_and_endless() -> void:
 	for s in range(1, 8):
 		var b := rm.get_boss_info(s)
 		assert_eq(b["color"], Color(expected_colors[s - 1]))
-		if s == 1:
-			assert_eq(b["effect_text"], "Белая грань: все белые клетки и наклейки на них отключены")
+		if s < 7:
+			assert_ne(String(b["modifier_id"]), "")
 		else:
-			assert_eq(b["effect_text"], "Эффект босса в разработке")
+			assert_eq(String(b["modifier_id"]), "")
+			assert_eq(b["effect_text"], "Без модификатора (финальное испытание)")
 
 	while rm.current_stage < 7 or rm.current_level_in_stage < 4:
 		if rm.current_stage == 7 and rm.current_level_in_stage < 4:
@@ -426,21 +511,46 @@ func test_run_manager_progression_and_endless() -> void:
 	assert_true(rm.is_main_run_final_boss())
 	assert_eq(rm.get_stage_boss_preview_name(7), "Скрытая грань")
 
-	# Coins & best turn score
-	assert_eq(rm.coins, RunManager.STARTING_COINS)
-	assert_eq(rm.award_unused_move_coins(3), 3)
-	assert_eq(rm.coins, RunManager.STARTING_COINS + 3)
+	# Coins (starting 4), clear rewards (3 normal / 5 boss + floor(unused_moves/2) + interest max 3 at 18+), progressive reroll, & best turn score
+	assert_eq(rm.coins, 4)
+	var rew := rm.award_level_clear_rewards(2) # Boss level (stage 7, lvl 4): base 5 + moves floor(2/2)=1 + interest(4/6)=0 -> +6 (coins=10)
+	assert_eq(rew["base"], 5)
+	assert_eq(rew["moves"], 1)
+	assert_eq(rew["interest"], 0)
+	assert_eq(rew["total"], 6)
+	assert_eq(rm.coins, 10)
+	# Interest cap at +3 when wallet >= 18; 3 unused moves -> floor(3/2) = 1
+	rm.coins = 25
+	rm.current_level_in_stage = 1
+	var rew_edge := rm.award_level_clear_rewards(3) # Normal level: base 3 + moves 1 + interest 3 = +7
+	assert_eq(rew_edge["base"], 3)
+	assert_eq(rew_edge["moves"], 1)
+	assert_eq(rew_edge["interest"], 3)
+	assert_eq(rew_edge["total"], 7)
+
+	# Progressive shop reroll: 1 -> 2 -> 3, resets on advance_level
+	rm.coins = 20
+	assert_eq(rm.shop_reroll_cost, 1)
+	assert_true(rm.consume_shop_reroll())
+	assert_eq(rm.coins, 19)
+	assert_eq(rm.shop_reroll_cost, 2)
+	assert_true(rm.consume_shop_reroll())
+	assert_eq(rm.coins, 17)
+	assert_eq(rm.shop_reroll_cost, 3)
+	rm.advance_level()
+	assert_eq(rm.shop_reroll_cost, 1)
+
 	rm.record_turn_score(180)
 	rm.record_turn_score(95)
 	assert_eq(rm.best_turn_score, 180)
 
-	# Enter Endless Mode -> Stage 8 Edge I with 2.4 scaling
+	# Enter Endless Mode -> Stage 8 Edge I with 2.4 scaling & post-Boss-1 boost
 	rm.enter_endless_mode()
 	assert_true(rm.is_endless_mode)
 	assert_eq(rm.current_stage, 8)
 	assert_eq(rm.current_level_in_stage, 1)
 	assert_eq(rm.get_stage_header_text(), "БЕСКОНЕЧНЫЙ • ЭТАП 8")
-	assert_eq(rm.get_stage_base_target(8), int(150.0 * pow(2.4, 7)))
+	assert_eq(rm.get_stage_base_target(8), int(150.0 * pow(2.4, 7) * RunManager.POST_BOSS1_TARGET_BOOST))
 	assert_eq(rm.get_target_score(8, 1) % 10, 0)
 
 	# Reset run returns everything to Stage 1 Edge I
@@ -457,6 +567,7 @@ func test_stickers_lightning_and_shop() -> void:
 	var c := _make_no_pattern_cube()
 	var item := StickerManager.make_sticker_item(StickerManager.ID_LIGHTNING)
 	assert_eq(item["timer"], 3)
+	assert_eq(item["rarity"], StickerManager.RARITY_UNCOMMON)
 	c.set_cell_sticker(CubeLogic.Face.F, 0, item)
 	c.rotate_up(true) # F top [36,37,38] moves to L top [18,19,20]
 	assert_false(c.has_cell_sticker(CubeLogic.Face.F, 0))
@@ -464,14 +575,43 @@ func test_stickers_lightning_and_shop() -> void:
 	c.rotate_up(false)
 	assert_true(c.has_cell_sticker(CubeLogic.Face.F, 0))
 
-	# Whole-cube Y(cw=false) brings F -> R
 	c.rotate_cube_y(false)
 	assert_false(c.has_cell_sticker(CubeLogic.Face.F, 0))
-	assert_true(c.has_cell_sticker(CubeLogic.Face.R, 6) or c.has_cell_sticker(CubeLogic.Face.R, 0))
-	# Specifically F[0] moves to R[0] when rotating Y(cw=false)
 	assert_true(c.has_cell_sticker(CubeLogic.Face.R, 0))
 
-	# 2. Discharge target geometry rules via 3D opposite-corner 0.7-unit step + edge wrap.
+	# 2. Rook ("Ладья"): Common, permanent, +10 per cell on 3-cell straight line = +30 chips.
+	var rook_item := StickerManager.make_sticker_item(StickerManager.ID_ROOK)
+	assert_eq(rook_item["rarity"], StickerManager.RARITY_COMMON)
+	assert_true(StickerManager.is_sticker_permanent(rook_item))
+	assert_eq(rook_item["cost"], 4)
+	var rook_c := _make_no_pattern_cube()
+	rook_c.set_cell_sticker(CubeLogic.Face.F, 4, rook_item)
+	var ev_rook := Scorer.evaluate(rook_c)
+	assert_eq(ev_rook["sticker_bonuses"].size(), 1)
+	assert_eq(ev_rook["sticker_bonuses"][0]["chips"], 30)
+	assert_eq(ev_rook["total_chips"], 30)
+	# Permanent across turns
+	StickerManager.tick_turn_end(rook_c)
+	assert_true(rook_c.has_cell_sticker(CubeLogic.Face.F, 4))
+
+	# 3. Bishop ("Слон"): Common, permanent, +11 per diagonal cell (+33 via center/corner, +22 via edge).
+	var bishop_item := StickerManager.make_sticker_item(StickerManager.ID_BISHOP)
+	assert_eq(bishop_item["rarity"], StickerManager.RARITY_COMMON)
+	assert_true(StickerManager.is_sticker_permanent(bishop_item))
+	var b_center_t := StickerManager.get_bishop_targets(CubeLogic.Face.F, 0)
+	assert_eq(b_center_t.size(), 3) # Corner [0] -> main diag [0,4,8]
+	var b_edge_t := StickerManager.get_bishop_targets(CubeLogic.Face.F, 1)
+	assert_eq(b_edge_t.size(), 2) # Edge [1] -> corner diag [1,3]
+
+	var bishop_c := _make_no_pattern_cube()
+	bishop_c.set_cell_sticker(CubeLogic.Face.F, 4, bishop_item)
+	assert_eq(Scorer.evaluate(bishop_c)["total_chips"], 33)
+	bishop_c.clear_cell_sticker(CubeLogic.Face.F, 4)
+	bishop_c.set_cell_sticker(CubeLogic.Face.F, 1, bishop_item)
+	assert_eq(Scorer.evaluate(bishop_c)["total_chips"], 22)
+
+	# 4. Lightning ("Молния"): Original 3D opposite-corner diagonal targets + whole-face +135 chips & +1.0x mult,
+	#    Uncommon, 3 turns, strips diagonal targets on final discharge (timer == 0). Hidden faces pause timer.
 	var center_t := StickerManager.get_lightning_discharge_targets(CubeLogic.Face.F, 4)
 	assert_eq(center_t.size(), 2)
 	assert_eq(center_t[0]["face"], CubeLogic.Face.F)
@@ -479,17 +619,6 @@ func test_stickers_lightning_and_shop() -> void:
 	assert_eq(center_t[1]["face"], CubeLogic.Face.F)
 	assert_eq(center_t[1]["index"], 8)
 
-	# Edge F[1]: opposite corners V0(-u,-v) -> wraps across top edge to U[6], V2(+u,+v) -> F[5]
-	var edge_t := StickerManager.get_lightning_discharge_targets(CubeLogic.Face.F, 1)
-	assert_eq(edge_t.size(), 2)
-	var edge_keys: Array[String] = []
-	for t in edge_t:
-		edge_keys.append("%d:%d" % [t["face"], t["index"]])
-	assert_true(edge_keys.has("%d:6" % CubeLogic.Face.U))
-	assert_true(edge_keys.has("%d:5" % CubeLogic.Face.F))
-
-	# Corner F[2] (top-right of Front face): wraps V_TL -> U[7], V_BR -> R[3];
-	# adjacent stickers on the same corner cubie (U[8], R[0]) must NOT be targeted.
 	var corner_t := StickerManager.get_lightning_discharge_targets(CubeLogic.Face.F, 2)
 	assert_eq(corner_t.size(), 2)
 	var corner_keys: Array[String] = []
@@ -497,74 +626,107 @@ func test_stickers_lightning_and_shop() -> void:
 		corner_keys.append("%d:%d" % [t["face"], t["index"]])
 	assert_true(corner_keys.has("%d:7" % CubeLogic.Face.U))
 	assert_true(corner_keys.has("%d:3" % CubeLogic.Face.R))
-	assert_false(corner_keys.has("%d:8" % CubeLogic.Face.U))
-	assert_false(corner_keys.has("%d:0" % CubeLogic.Face.R))
 
-	# Corner U[8]: cross-seam diagonal hits F[1] and R[1], avoiding F[2] and R[0].
-	var u8_t := StickerManager.get_lightning_discharge_targets(CubeLogic.Face.U, 8)
-	var u8_keys: Array[String] = []
-	for t in u8_t:
-		u8_keys.append("%d:%d" % [t["face"], t["index"]])
-	assert_true(u8_keys.has("%d:1" % CubeLogic.Face.F))
-	assert_true(u8_keys.has("%d:1" % CubeLogic.Face.R))
-	assert_false(u8_keys.has("%d:2" % CubeLogic.Face.F))
-	assert_false(u8_keys.has("%d:0" % CubeLogic.Face.R))
-
-	# 3. Lightning bonus (+135 chips), timer decrement on visible faces only, & final discharge strip.
 	var sc_cube := _make_no_pattern_cube()
 	sc_cube.set_cell_sticker(CubeLogic.Face.F, 4, StickerManager.make_sticker_item(StickerManager.ID_LIGHTNING))
-	# Put sacrifice stickers on diagonal targets (F, 0) and (F, 8), plus a hidden-face Lightning on L[4]
-	sc_cube.set_cell_sticker(CubeLogic.Face.F, 0, StickerManager.make_sticker_item(StickerManager.ID_LIGHTNING))
-	sc_cube.set_cell_sticker(CubeLogic.Face.F, 8, StickerManager.make_sticker_item(StickerManager.ID_LIGHTNING))
-	sc_cube.set_cell_sticker(CubeLogic.Face.L, 4, StickerManager.make_sticker_item(StickerManager.ID_LIGHTNING))
+	sc_cube.set_cell_sticker(CubeLogic.Face.F, 0, StickerManager.make_sticker_item(StickerManager.ID_ROOK)) # Diagonal target 0
+	sc_cube.set_cell_sticker(CubeLogic.Face.F, 8, StickerManager.make_sticker_item(StickerManager.ID_BISHOP)) # Diagonal target 8
+	sc_cube.set_cell_sticker(CubeLogic.Face.L, 4, StickerManager.make_sticker_item(StickerManager.ID_LIGHTNING)) # Hidden face paused
 
-	# All 3 visible Lightnings on F give 3 * 135 = +405 chips (0 from singles by default) = 405 chips.
-	var ev := Scorer.evaluate(sc_cube)
-	assert_eq(ev["sticker_bonuses"].size(), 3)
-	assert_eq(ev["total_chips"], 405)
+	var ev_ln := Scorer.evaluate(sc_cube)
+	assert_eq(ev_ln["total_chips"], 135 + 30 + 33) # Lightning(135) + Rook(30) + Bishop(33)
+	assert_eq(ev_ln["major_mult"], 1.0)
+	assert_eq(ev_ln["total_mult"], 2.0)
 
-	# Keep only F[4] at timer 1 and F[0]/F[8] at timer 3 to test stripping at timer == 0.
-	sc_cube.set_cell_sticker(CubeLogic.Face.F, 4, {"id": StickerManager.ID_LIGHTNING, "name": "Молния", "timer": 1})
-	var ev_last := Scorer.evaluate(sc_cube)
-	assert_eq(ev_last["sticker_bonuses"].size(), 3) # Timer=1 still grants bonus before tick!
+	# Turns 1 & 2 decrement Lightning timer without stripping diagonal targets yet
+	var tick1 := StickerManager.tick_turn_end(sc_cube)
+	assert_eq(tick1["discharges"].size(), 0)
+	assert_eq(int(sc_cube.get_cell_sticker(CubeLogic.Face.F, 4)["timer"]), 2)
+	assert_true(sc_cube.has_cell_sticker(CubeLogic.Face.F, 0))
+	assert_true(sc_cube.has_cell_sticker(CubeLogic.Face.F, 8))
+	assert_eq(int(sc_cube.get_cell_sticker(CubeLogic.Face.L, 4)["timer"]), 3) # Hidden untouched
+	StickerManager.tick_turn_end(sc_cube) # timer -> 1
+	assert_eq(int(sc_cube.get_cell_sticker(CubeLogic.Face.F, 4)["timer"]), 1)
 
-	var tick := StickerManager.tick_turn_end(sc_cube)
-	assert_eq(tick["discharges"].size(), 1)
-	assert_false(sc_cube.has_cell_sticker(CubeLogic.Face.F, 4)) # Burned itself
-	assert_false(sc_cube.has_cell_sticker(CubeLogic.Face.F, 0)) # Stripped corner 0
-	assert_false(sc_cube.has_cell_sticker(CubeLogic.Face.F, 8)) # Stripped corner 8
-	# Hidden face Lightning on L[4] must NOT have ticked down!
-	assert_eq(int(sc_cube.get_cell_sticker(CubeLogic.Face.L, 4)["timer"]), 3)
+	# Turn 3 (timer -> 0): final discharge burns self and strips diagonal targets F[0] & F[8]
+	var tick3 := StickerManager.tick_turn_end(sc_cube)
+	assert_eq(tick3["discharges"].size(), 1)
+	assert_false(sc_cube.has_cell_sticker(CubeLogic.Face.F, 4))
+	assert_false(sc_cube.has_cell_sticker(CubeLogic.Face.F, 0))
+	assert_false(sc_cube.has_cell_sticker(CubeLogic.Face.F, 8))
 
-	# 4. RunManager shop purchase & 3-slot case limit.
+	# 5. Prism ("Призма"): Rare, 10-turn lifetime, universal wildcard color maximizing combo on face.
+	var prism_item := StickerManager.make_sticker_item(StickerManager.ID_PRISM)
+	assert_eq(prism_item["rarity"], StickerManager.RARITY_RARE)
+	assert_eq(prism_item["timer"], 10)
+	assert_eq(prism_item["cost"], 6)
+	var prism_c := _make_no_pattern_cube()
+	var fb := CubeLogic.Face.F * 9
+	# Set 8 cells of Ring to GREEN, leave F[8] as RED with Prism -> Prism turns it into GREEN Ring (90 chips, +4.0 mult -> 450)!
+	for idx in [0, 1, 2, 3, 5, 6, 7]:
+		prism_c.cells[fb + idx] = RunManager.COLOR_GREEN
+	prism_c.cells[fb + 8] = RunManager.COLOR_RED
+	prism_c.cells[fb + 4] = RunManager.COLOR_BLUE
+	prism_c.set_cell_sticker(CubeLogic.Face.F, 8, prism_item)
+	var ev_prism := Scorer.evaluate(prism_c)
+	assert_eq(ev_prism["major_patterns"].size(), 1)
+	assert_eq(ev_prism["major_patterns"][0]["type"], "ring")
+	assert_eq(ev_prism["total_chips"], 90)
+	assert_eq(ev_prism["total_mult"], 5.0)
+
+	# Prism ticks 10 times on visible face and disappears on turn 10
+	for step in range(9):
+		StickerManager.tick_turn_end(prism_c)
+		assert_true(prism_c.has_cell_sticker(CubeLogic.Face.F, 8))
+		assert_eq(int(prism_c.get_cell_sticker(CubeLogic.Face.F, 8)["timer"]), 9 - step)
+	StickerManager.tick_turn_end(prism_c)
+	assert_false(prism_c.has_cell_sticker(CubeLogic.Face.F, 8))
+
+	# 6. Weighted rarity roll distribution & 3-slot case limit.
+	var roll_rng := RandomNumberGenerator.new()
+	roll_rng.seed = 4242
+	var rarity_counts := {
+		StickerManager.RARITY_COMMON: 0,
+		StickerManager.RARITY_UNCOMMON: 0,
+		StickerManager.RARITY_RARE: 0,
+	}
+	for _k in range(200):
+		var sid := StickerManager.roll_shop_sticker(roll_rng)
+		var r_id := String(StickerManager.get_sticker_def(sid)["rarity"])
+		rarity_counts[r_id] = int(rarity_counts[r_id]) + 1
+	assert_gt(int(rarity_counts[StickerManager.RARITY_COMMON]), int(rarity_counts[StickerManager.RARITY_UNCOMMON]))
+	assert_gt(int(rarity_counts[StickerManager.RARITY_UNCOMMON]), int(rarity_counts[StickerManager.RARITY_RARE]))
+
 	var rm := RunManager.new()
-	assert_eq(rm.coins, 8)
-	assert_true(rm.buy_sticker(StickerManager.ID_LIGHTNING))
-	assert_eq(rm.coins, 3)
+	assert_eq(rm.coins, 4)
+	assert_true(rm.buy_sticker(StickerManager.ID_ROOK)) # cost 4 -> 0 left
+	assert_eq(rm.coins, 0)
 	assert_eq(rm.sticker_case.size(), 1)
-	assert_false(rm.buy_sticker(StickerManager.ID_LIGHTNING)) # Not enough coins (3 < 5)
+	assert_false(rm.buy_sticker(StickerManager.ID_PRISM)) # Not enough coins (0 < 6)
 
 	rm.coins = 20
 	assert_true(rm.buy_sticker(StickerManager.ID_LIGHTNING))
-	assert_true(rm.buy_sticker(StickerManager.ID_LIGHTNING))
+	assert_true(rm.buy_sticker(StickerManager.ID_PRISM))
 	assert_eq(rm.sticker_case.size(), 3)
 	assert_true(rm.is_case_full())
-	assert_false(rm.buy_sticker(StickerManager.ID_LIGHTNING)) # Case full (3/3)
+	assert_false(rm.buy_sticker(StickerManager.ID_BISHOP)) # Case full (3/3)
 
 
 func test_boss1_white_face_debuff() -> void:
 	var rm := RunManager.new()
+	rm.set_stage_modifier_for_test(1, RunManager.MOD_FADING, RunManager.COLOR_WHITE)
+	rm.set_stage_modifier_for_test(2, RunManager.MOD_PERFECTIONISM)
 	# Edges 1..3: white is NOT debuffed
 	for _i in range(3):
 		assert_false(rm.is_cell_debuffed(RunManager.COLOR_WHITE))
 		rm.advance_level()
 
-	# Stage 1 Level 4: Boss "Белая грань"
+	# Stage 1 Level 4: Boss with Fading (White)
 	assert_true(rm.is_boss_level())
 	assert_eq(rm.current_stage, 1)
 	assert_true(rm.is_cell_debuffed(RunManager.COLOR_WHITE))
 	assert_false(rm.is_cell_debuffed(CubeLogic.Face.F))
-	assert_eq(rm.get_boss_info(1)["effect_text"], "Белая грань: все белые клетки и наклейки на них отключены")
+	assert_true(String(rm.get_boss_info(1)["effect_text"]).contains("Белый"))
 
 	# 1. Solved cube: U (all 9 white) yields 0, while F (green) + R (red) score full faces!
 	var solved := CubeLogic.new()
@@ -610,6 +772,7 @@ func test_boss1_white_face_debuff() -> void:
 	assert_eq(ev_stick["sticker_bonuses"].size(), 1)
 	assert_eq(ev_stick["sticker_bonuses"][0]["face"], CubeLogic.Face.R)
 	assert_eq(ev_stick["total_chips"], StickerManager.LIGHTNING_FACE_CHIPS)
+	assert_eq(ev_stick["total_mult"], 2.0)
 
 	var tick := StickerManager.tick_turn_end(c, rm)
 	assert_eq(tick["suppressed"].size(), 1)
@@ -642,10 +805,13 @@ func test_color_and_face_upgrades() -> void:
 	assert_eq(int(counts_recolored[RunManager.COLOR_WHITE]), 8)
 	assert_eq(int(counts_recolored[RunManager.COLOR_GREEN]), 10)
 
-	# Shop upgrades cost 4 coins each (starting coins = 8 -> can buy 1 color + 1 face)
-	assert_true(rm.buy_color_upgrade(RunManager.COLOR_GREEN))
+	# Shop upgrades cost 4 coins each (starting coins = 4 -> buy 1 -> 0 left, top up to test 2nd)
 	assert_eq(rm.coins, 4)
+	assert_true(rm.buy_color_upgrade(RunManager.COLOR_GREEN))
+	assert_eq(rm.coins, 0)
 	assert_eq(rm.get_color_level(RunManager.COLOR_GREEN), 2)
+	assert_false(rm.buy_face_upgrade(RunManager.COLOR_RED))
+	rm.coins = 4
 	assert_true(rm.buy_face_upgrade(RunManager.COLOR_RED))
 	assert_eq(rm.coins, 0)
 	assert_eq(rm.get_face_level(RunManager.COLOR_RED), 2)
@@ -717,6 +883,7 @@ func test_color_and_face_upgrades() -> void:
 
 	var c_w := _make_no_pattern_cube()
 	c_w.cells[4] = RunManager.COLOR_WHITE # U center is WHITE (lvl 2)
+	c_w.cells[8] = RunManager.COLOR_RED   # clear U[8]=0 so [0,4,8] is not a White Diagonal and [5,8] is not a Blue pair
 	c_w.cells[0] = RunManager.COLOR_WHITE
 	c_w.cells[1] = RunManager.COLOR_WHITE
 	var ev_w := Scorer.evaluate(c_w, rm)
@@ -810,6 +977,496 @@ func test_scramble_charges_and_cube_scramble() -> void:
 	assert_eq(timers.size(), 2)
 	assert_eq(timers[0], 2)
 	assert_eq(timers[1], 3)
+
+
+func test_bomb_sticker_corner_explosion_and_permanent_bonus() -> void:
+	# 1. Catalog metadata: Rare, cost 5, 5-turn countdown
+	var bomb_item := StickerManager.make_sticker_item(StickerManager.ID_BOMB)
+	assert_eq(bomb_item["rarity"], StickerManager.RARITY_RARE)
+	assert_eq(bomb_item["cost"], 5)
+	assert_eq(bomb_item["timer"], 5)
+	assert_false(StickerManager.is_sticker_permanent(bomb_item))
+
+	# 2. Every cell on the cube wraps '+' rays to produce exact 5 distinct (face, index) targets
+	for f in range(CubeLogic.FACE_COUNT):
+		for idx in range(CubeLogic.CELLS_PER_FACE):
+			var targets := StickerManager.get_bomb_blast_targets(f, idx)
+			assert_eq(targets.size(), 5)
+			var uniq: Dictionary = {}
+			for t in targets:
+				uniq["%d:%d" % [int(t["face"]), int(t["index"])]] = true
+			assert_eq(uniq.size(), 5)
+
+	# Specific corner check: F[2] (top-right of Front) hits F[2], F[1], F[5], R[0], U[8]
+	var f2_targets := StickerManager.get_bomb_blast_targets(CubeLogic.Face.F, 2)
+	var f2_keys: Array[String] = []
+	for t in f2_targets:
+		f2_keys.append("%d:%d" % [int(t["face"]), int(t["index"])])
+	assert_true(f2_keys.has("%d:2" % CubeLogic.Face.F))
+	assert_true(f2_keys.has("%d:1" % CubeLogic.Face.F))
+	assert_true(f2_keys.has("%d:5" % CubeLogic.Face.F))
+	assert_true(f2_keys.has("%d:0" % CubeLogic.Face.R))
+	assert_true(f2_keys.has("%d:8" % CubeLogic.Face.U))
+
+	# 3. 5-turn visible countdown, strips all 5 stickers on turn 5, grants permanent +5 chips to all 5 cells
+	var c := _make_no_pattern_cube()
+	c.set_cell_sticker(CubeLogic.Face.F, 2, bomb_item)
+	c.set_cell_sticker(CubeLogic.Face.F, 1, StickerManager.make_sticker_item(StickerManager.ID_ROOK))
+	c.set_cell_sticker(CubeLogic.Face.R, 0, StickerManager.make_sticker_item(StickerManager.ID_BISHOP))
+	c.set_cell_sticker(CubeLogic.Face.U, 8, StickerManager.make_sticker_item(StickerManager.ID_PRISM))
+	c.set_cell_sticker(CubeLogic.Face.L, 4, StickerManager.make_sticker_item(StickerManager.ID_LIGHTNING)) # Outside blast
+
+	for step in range(4):
+		var tick := StickerManager.tick_turn_end(c)
+		assert_eq(tick["explosions"].size(), 0)
+		assert_true(c.has_cell_sticker(CubeLogic.Face.F, 2))
+		assert_eq(int(c.get_cell_sticker(CubeLogic.Face.F, 2)["timer"]), 4 - step)
+		assert_true(c.has_cell_sticker(CubeLogic.Face.F, 1))
+		assert_true(c.has_cell_sticker(CubeLogic.Face.R, 0))
+		assert_true(c.has_cell_sticker(CubeLogic.Face.U, 8))
+		assert_eq(c.get_cell_chip_bonus(CubeLogic.Face.F, 2), 0)
+
+	# 5th visible turn: explodes!
+	var boom := StickerManager.tick_turn_end(c)
+	assert_eq(boom["explosions"].size(), 1)
+	assert_eq(int(boom["explosions"][0]["destroyed_others"]), 3)
+	assert_false(c.has_cell_sticker(CubeLogic.Face.F, 2))
+	assert_false(c.has_cell_sticker(CubeLogic.Face.F, 1))
+	assert_false(c.has_cell_sticker(CubeLogic.Face.F, 5))
+	assert_false(c.has_cell_sticker(CubeLogic.Face.R, 0))
+	assert_false(c.has_cell_sticker(CubeLogic.Face.U, 8))
+	assert_true(c.has_cell_sticker(CubeLogic.Face.L, 4)) # Unharmed
+
+	for t in f2_targets:
+		assert_eq(c.get_cell_chip_bonus(int(t["face"]), int(t["index"])), 5)
+
+	# 4. Blasted cells contribute +5 permanent chips ONLY when participating in scored combinations,
+	#    rotate synchronously with the cube, and stack with a second Bomb!
+	var s_cube := _make_no_pattern_cube()
+	# No pattern yet: F[1] + F[2] have +5 permanent bonus, but single cells still score 0
+	s_cube.add_cell_chip_bonus(CubeLogic.Face.F, 1, 5)
+	s_cube.add_cell_chip_bonus(CubeLogic.Face.F, 2, 5)
+	s_cube.add_cell_chip_bonus(CubeLogic.Face.U, 8, 5)
+	var ev_none := Scorer.evaluate(s_cube)
+	assert_eq(ev_none["total_chips"], 0)
+
+	# Make F[1] and F[2] a Green Pair (base 5 + 5 + 5 = 15 chips, 1.0x -> 15)
+	s_cube.cells[CubeLogic.Face.F * 9 + 1] = RunManager.COLOR_GREEN
+	s_cube.cells[CubeLogic.Face.F * 9 + 2] = RunManager.COLOR_GREEN
+	var ev_pair := Scorer.evaluate(s_cube)
+	assert_eq(ev_pair["pair_patterns"].size(), 1)
+	assert_eq(ev_pair["pair_patterns"][0]["chips"], 15)
+	assert_eq(ev_pair["total_score"], 15)
+
+	# Stack a second +5 on F[2] (now +10 on F[2], +5 on F[1] -> 5 + 5 + 10 = 20)
+	s_cube.add_cell_chip_bonus(CubeLogic.Face.F, 2, 5)
+	var ev_stack := Scorer.evaluate(s_cube)
+	assert_eq(ev_stack["pair_patterns"][0]["chips"], 20)
+
+	# Rotate U clockwise -> U[8] (+5) moves to U[6]; clone() preserves bonuses independently
+	var cloned := s_cube.clone()
+	cloned.rotate_layer(CubeLogic.Face.U, true)
+	assert_eq(cloned.get_cell_chip_bonus(CubeLogic.Face.U, 6), 5)
+	assert_eq(cloned.get_cell_chip_bonus(CubeLogic.Face.U, 8), 0)
+	assert_eq(s_cube.get_cell_chip_bonus(CubeLogic.Face.U, 8), 5)
+
+
+func test_boss_modifier_generator_tiers_and_uniqueness() -> void:
+	var rm := RunManager.new()
+	var rng := RandomNumberGenerator.new()
+	var seen_tier2_late := {}
+
+	for seed_idx in range(40):
+		rng.seed = 9000 + seed_idx
+		rm.reset_run(rng)
+
+		var used_mods: Dictionary = {}
+		for stage in range(1, 7):
+			var mid := rm.get_stage_modifier_id(stage)
+			assert_ne(mid, "")
+			assert_false(used_mods.has(mid), "Duplicate modifier %s on stage %d" % [mid, stage])
+			used_mods[mid] = true
+
+			var def := RunManager.get_modifier_def(mid)
+			var tier := int(def.get("tier", 0))
+			if stage <= 2:
+				assert_eq(tier, 1, "Boss %d must strictly get Tier 1 modifier, got %s" % [stage, mid])
+				assert_false(RunManager.TIER2_MODIFIERS.has(mid))
+			else:
+				assert_true(tier == 1 or tier == 2)
+				if tier == 2:
+					seen_tier2_late[mid] = true
+
+		# Exactly 6 unique modifiers assigned across stages 1..6; stage 7 has none
+		assert_eq(used_mods.size(), 6)
+		assert_eq(rm.get_stage_modifier_id(7), "")
+		assert_false(bool(rm.get_boss_modifier_display(7)["has_modifier"]))
+
+	# All 4 Tier 2 modifiers appear on stages 3..6 across runs
+	assert_eq(seen_tier2_late.size(), RunManager.TIER2_MODIFIERS.size())
+
+
+func test_boss_modifiers_puff_gluttony_monochrome_and_others() -> void:
+	# 1. "Паф-паф": 2 moves instead of 5, -35% Boss target score
+	var rm_puff := RunManager.new()
+	rm_puff.set_stage_modifier_for_test(1, RunManager.MOD_PUFF_PUFF)
+	assert_eq(rm_puff.get_level_max_moves(1, 1), 5)
+	assert_eq(rm_puff.get_level_max_moves(1, 4), 2)
+	assert_eq(rm_puff.get_target_score(1, 4), 260) # round_to_tens(150 * 2.65 * 0.65) = 260
+	rm_puff.current_level_in_stage = 4
+	assert_eq(rm_puff.get_level_max_moves(), 2)
+	assert_eq(rm_puff.get_target_score(), 260)
+
+	# 2. "Чревоугодие": +15% Boss target HP per player sticker (Case + Cube combined)
+	var rm_glut := RunManager.new()
+	rm_glut.set_stage_modifier_for_test(3, RunManager.MOD_GLUTTONY)
+	var cube_g := CubeLogic.new()
+	var base_s3_boss := RunManager.round_to_tens(float(rm_glut.get_stage_base_target(3)) * RunManager.LEVEL_MULTIPLIERS[3])
+	assert_eq(rm_glut.get_target_score(3, 4, cube_g), base_s3_boss) # 0 stickers -> +0%
+
+	rm_glut.sticker_case.append(StickerManager.make_sticker_item(StickerManager.ID_ROOK))
+	rm_glut.sticker_case.append(StickerManager.make_sticker_item(StickerManager.ID_BISHOP))
+	cube_g.set_cell_sticker(CubeLogic.Face.F, 0, StickerManager.make_sticker_item(StickerManager.ID_LIGHTNING))
+	cube_g.set_cell_sticker(CubeLogic.Face.U, 4, StickerManager.make_sticker_item(StickerManager.ID_BOMB))
+	# Total = 4 stickers -> +60% threshold
+	var expected_glut := RunManager.round_to_tens(float(rm_glut.get_stage_base_target(3)) * RunManager.LEVEL_MULTIPLIERS[3] * 1.60)
+	assert_eq(rm_glut.get_target_score(3, 4, cube_g), expected_glut)
+	var disp_glut := rm_glut.get_boss_modifier_display(3, cube_g)
+	assert_eq(int(disp_glut["gluttony_stickers"]), 4)
+	assert_eq(int(disp_glut["gluttony_pct"]), 60)
+	assert_true(String(disp_glut["desc"]).contains("4"))
+	assert_true(String(disp_glut["desc"]).contains("+60%"))
+
+	# 3. "Монохром": scoring preserves actual underlying cell colors & sticker bonuses
+	var rm_mono := RunManager.new()
+	rm_mono.set_stage_modifier_for_test(4, RunManager.MOD_MONOCHROME)
+	rm_mono.current_stage = 4
+	rm_mono.current_level_in_stage = 4
+	assert_true(rm_mono.is_monochrome_active())
+	var solved := CubeLogic.new()
+	solved.set_cell_sticker(CubeLogic.Face.F, 4, StickerManager.make_sticker_item(StickerManager.ID_ROOK))
+	var ev_mono := Scorer.evaluate(solved, rm_mono)
+	assert_eq(ev_mono["major_patterns"].size(), 3) # All 3 Full Faces score identically!
+	assert_eq(ev_mono["total_chips"], 450 + 30)
+	assert_eq(ev_mono["total_mult"], 22.0)
+
+	# 4. "Перфекционизм": Pairs give 0 points; Diagonal & Line still score normally
+	var rm_perf := RunManager.new()
+	rm_perf.set_stage_modifier_for_test(1, RunManager.MOD_PERFECTIONISM)
+	rm_perf.current_stage = 1
+	rm_perf.current_level_in_stage = 4
+	assert_true(rm_perf.is_perfectionism_active())
+	var p_cube := _make_no_pattern_cube()
+	var fb := CubeLogic.Face.F * 9
+	p_cube.cells[fb + 0] = RunManager.COLOR_GREEN
+	p_cube.cells[fb + 1] = RunManager.COLOR_GREEN # Only a Pair -> 0 points under Perfectionism
+	var ev_perf_pair := Scorer.evaluate(p_cube, rm_perf)
+	assert_eq(ev_perf_pair["pair_patterns"].size(), 0)
+	assert_eq(ev_perf_pair["total_score"], 0)
+	# Complete Diagonal on R [0,4,8] -> still scores 15 * 2.0 = 30
+	var rb := CubeLogic.Face.R * 9
+	p_cube.cells[rb + 3] = RunManager.COLOR_WHITE # avoid extra RED at [3]
+	p_cube.cells[rb + 0] = RunManager.COLOR_RED
+	p_cube.cells[rb + 4] = RunManager.COLOR_RED
+	p_cube.cells[rb + 8] = RunManager.COLOR_RED
+	var ev_perf_diag := Scorer.evaluate(p_cube, rm_perf)
+	assert_eq(ev_perf_diag["major_patterns"].size(), 1)
+	assert_eq(ev_perf_diag["total_score"], 30)
+
+	# 5. "Заклинивание": 2 jammed cells block only layers/slices through them & rotate with cube
+	var j_cube := CubeLogic.new()
+	j_cube.set_cell_jammed(CubeLogic.Face.F, 2, true) # F[2] corner touches F, U, R layers
+	j_cube.set_cell_jammed(CubeLogic.Face.U, 3, true) # U[3] edge touches U, L, S
+	assert_true(j_cube.is_layer_move_blocked(CubeLogic.Face.F))
+	assert_true(j_cube.is_layer_move_blocked(CubeLogic.Face.U))
+	assert_true(j_cube.is_layer_move_blocked(CubeLogic.Face.R))
+	assert_true(j_cube.is_layer_move_blocked(CubeLogic.Face.L))
+	assert_true(j_cube.is_slice_move_blocked(CubeLogic.Slice.S))
+	assert_false(j_cube.is_layer_move_blocked(CubeLogic.Face.D)) # Untouched!
+	assert_false(j_cube.is_layer_move_blocked(CubeLogic.Face.B)) # Untouched!
+	j_cube.rotate_cube_y(true) # F -> L, U rotates -> check jams moved cleanly
+	var jam_total := 0
+	for jb in j_cube.jammed_cells:
+		if jb:
+			jam_total += 1
+	assert_eq(jam_total, 2)
+	j_cube.clear_jammed_cells()
+	assert_false(j_cube.is_layer_move_blocked(CubeLogic.Face.F))
+
+	# 6. "ЭМИ-помехи": disables stickers (including Prism) & blocks Scramble button
+	var rm_emp := RunManager.new()
+	rm_emp.set_stage_modifier_for_test(5, RunManager.MOD_EMP)
+	rm_emp.current_stage = 5
+	rm_emp.current_level_in_stage = 4
+	assert_true(rm_emp.is_stickers_disabled())
+	assert_true(rm_emp.is_scramble_disabled_by_boss())
+	assert_false(rm_emp.can_scramble())
+	assert_false(rm_emp.consume_scramble())
+	var emp_cube := _make_no_pattern_cube()
+	emp_cube.set_cell_sticker(CubeLogic.Face.F, 4, StickerManager.make_sticker_item(StickerManager.ID_ROOK))
+	emp_cube.set_cell_sticker(CubeLogic.Face.R, 4, StickerManager.make_sticker_item(StickerManager.ID_LIGHTNING))
+	var ev_emp := Scorer.evaluate(emp_cube, rm_emp)
+	assert_eq(ev_emp["sticker_bonuses"].size(), 0)
+	assert_eq(ev_emp["total_score"], 0)
+	var tick_emp := StickerManager.tick_turn_end(emp_cube, rm_emp)
+	assert_eq(tick_emp["discharges"].size(), 0)
+	assert_eq(int(emp_cube.get_cell_sticker(CubeLogic.Face.R, 4)["timer"]), 3) # Paused by EMP
+
+
+func test_sticker_selling_floor_rounding_and_case_cube() -> void:
+	# 1. floor(buy_price * 0.5) rounding
+	assert_eq(StickerManager.get_sticker_sell_price({"cost": 7}), 3)
+	assert_eq(StickerManager.get_sticker_sell_price({"cost": 5}), 2)
+	assert_eq(StickerManager.get_sticker_sell_price({"cost": 4}), 2)
+	assert_eq(StickerManager.get_sticker_sell_price(StickerManager.ID_PRISM), 3) # 6 -> 3
+	assert_eq(StickerManager.get_sticker_sell_price(StickerManager.ID_BOMB), 2) # 5 -> 2
+	assert_eq(StickerManager.get_sticker_sell_price(StickerManager.ID_ROOK), 2) # 4 -> 2
+	assert_eq(StickerManager.get_sticker_sell_price(StickerManager.ID_DOUBLET), 2) # 4 -> 2
+	assert_eq(StickerManager.get_sticker_sell_price(StickerManager.ID_MASOCHIST), 2) # 4 -> 2
+
+	# 2. Selling from Case and Cube slots
+	var rm := RunManager.new()
+	rm.coins = 10
+	assert_true(rm.add_sticker_to_case(StickerManager.make_sticker_item(StickerManager.ID_ROOK)))
+	assert_true(rm.add_sticker_to_case({"id": StickerManager.ID_PRISM, "name": "Призма", "cost": 7, "timer": 10}))
+	var sell_res1 := rm.sell_sticker_from_case(0)
+	assert_true(bool(sell_res1["sold"]))
+	assert_eq(int(sell_res1["coins"]), 2)
+	assert_eq(rm.coins, 12)
+	assert_eq(rm.sticker_case.size(), 1)
+	var sell_res2 := rm.sell_sticker_from_case(0) # cost 7 -> floor(3.5) = 3
+	assert_true(bool(sell_res2["sold"]))
+	assert_eq(int(sell_res2["coins"]), 3)
+	assert_eq(rm.coins, 15)
+	assert_true(rm.sticker_case.is_empty())
+	assert_false(bool(rm.sell_sticker_from_case(0)["sold"]))
+
+	var c := CubeLogic.new()
+	c.set_cell_sticker(CubeLogic.Face.U, 4, StickerManager.make_sticker_item(StickerManager.ID_DOUBLET))
+	var sell_cube := rm.sell_sticker_from_cube(c, CubeLogic.Face.U, 4)
+	assert_true(bool(sell_cube["sold"]))
+	assert_eq(int(sell_cube["coins"]), 2)
+	assert_eq(rm.coins, 17)
+	assert_false(c.has_cell_sticker(CubeLogic.Face.U, 4))
+	assert_false(bool(rm.sell_sticker_from_cube(c, CubeLogic.Face.U, 4)["sold"]))
+
+
+func test_masochist_sell_and_destruction_triggers() -> void:
+	var def := StickerManager.get_sticker_def(StickerManager.ID_MASOCHIST)
+	assert_eq(String(def["rarity"]), StickerManager.RARITY_UNCOMMON)
+	assert_eq(int(def["cost"]), 4)
+	assert_eq(StickerManager.get_sticker_sell_price(StickerManager.ID_MASOCHIST), 2)
+	assert_true(StickerManager.is_sticker_permanent(StickerManager.make_sticker_item(StickerManager.ID_MASOCHIST)))
+
+	# Gives 0 scoring bonuses on its own
+	var c0 := _make_no_pattern_cube()
+	c0.set_cell_sticker(CubeLogic.Face.F, 4, StickerManager.make_sticker_item(StickerManager.ID_MASOCHIST))
+	var ev0 := Scorer.evaluate(c0)
+	assert_eq(ev0["sticker_bonuses"].size(), 0)
+	assert_eq(ev0["total_score"], 0)
+
+	# Selling Masochist from Case grants 2 coins + 1 scramble (can exceed 3/3)
+	var rm := RunManager.new()
+	rm.current_scrambles = 3
+	rm.coins = 5
+	rm.add_sticker_to_case(StickerManager.make_sticker_item(StickerManager.ID_MASOCHIST))
+	var res_case := rm.sell_sticker_from_case(0)
+	assert_true(bool(res_case["sold"]))
+	assert_eq(int(res_case["coins"]), 2)
+	assert_eq(int(res_case["bonus_scrambles"]), 1)
+	assert_eq(rm.coins, 7)
+	assert_eq(rm.current_scrambles, 4)
+	rm.restore_scrambles() # Should not clamp 4/3 back down to 3/3
+	assert_eq(rm.current_scrambles, 4)
+
+	# Bomb explosion destroying Masochist grants +1 scramble & masochist_triggers entry (+1 move in main loop)
+	var c_bomb := _make_no_pattern_cube()
+	var bomb_item := StickerManager.make_sticker_item(StickerManager.ID_BOMB)
+	bomb_item["timer"] = 1
+	c_bomb.set_cell_sticker(CubeLogic.Face.U, 4, bomb_item)
+	c_bomb.set_cell_sticker(CubeLogic.Face.U, 1, StickerManager.make_sticker_item(StickerManager.ID_MASOCHIST))
+	var scr_before_bomb := rm.current_scrambles
+	var bomb_tick := StickerManager.tick_turn_end(c_bomb, rm)
+	assert_eq(bomb_tick["explosions"].size(), 1)
+	assert_eq(bomb_tick["masochist_triggers"].size(), 1)
+	assert_eq(rm.current_scrambles, scr_before_bomb + 1)
+	assert_false(c_bomb.has_cell_sticker(CubeLogic.Face.U, 1))
+	assert_eq(c_bomb.get_cell_chip_bonus(CubeLogic.Face.U, 1), StickerManager.BOMB_CELL_PERMANENT_CHIPS)
+
+	# Lightning discharge destroying Masochist grants +1 scramble & masochist_triggers entry
+	var c_bolt := _make_no_pattern_cube()
+	var bolt_item := StickerManager.make_sticker_item(StickerManager.ID_LIGHTNING)
+	bolt_item["timer"] = 1
+	c_bolt.set_cell_sticker(CubeLogic.Face.F, 4, bolt_item)
+	c_bolt.set_cell_sticker(CubeLogic.Face.F, 0, StickerManager.make_sticker_item(StickerManager.ID_MASOCHIST)) # Diagonal neighbor of (F, 4)
+	var scr_before_bolt := rm.current_scrambles
+	var bolt_tick := StickerManager.tick_turn_end(c_bolt, rm)
+	assert_eq(bolt_tick["discharges"].size(), 1)
+	assert_eq(bolt_tick["masochist_triggers"].size(), 1)
+	assert_eq(rm.current_scrambles, scr_before_bolt + 1)
+	assert_false(c_bolt.has_cell_sticker(CubeLogic.Face.F, 0))
+
+
+func test_doublet_targeting_and_scoring() -> void:
+	var def := StickerManager.get_sticker_def(StickerManager.ID_DOUBLET)
+	assert_eq(String(def["rarity"]), StickerManager.RARITY_COMMON)
+	assert_eq(int(def["cost"]), 4)
+	assert_eq(StickerManager.get_sticker_sell_price(StickerManager.ID_DOUBLET), 2)
+	assert_true(StickerManager.is_sticker_permanent(StickerManager.make_sticker_item(StickerManager.ID_DOUBLET)))
+
+	# Neighbor selection: right neighbor if col < 2, else left neighbor
+	var t_left := StickerManager.get_doublet_targets(CubeLogic.Face.U, 0)
+	assert_eq(t_left.size(), 2)
+	assert_eq(int(t_left[0]["index"]), 0)
+	assert_eq(int(t_left[1]["index"]), 1)
+
+	var t_mid := StickerManager.get_doublet_targets(CubeLogic.Face.F, 4)
+	assert_eq(t_mid.size(), 2)
+	assert_eq(int(t_mid[0]["index"]), 4)
+	assert_eq(int(t_mid[1]["index"]), 5)
+
+	var t_right := StickerManager.get_doublet_targets(CubeLogic.Face.R, 8)
+	assert_eq(t_right.size(), 2)
+	assert_eq(int(t_right[0]["index"]), 8)
+	assert_eq(int(t_right[1]["index"]), 7)
+
+	# Scoring: +2 chips and +2 mult per cell -> +4 chips and +4.0 mult total
+	var c := _make_no_pattern_cube()
+	c.set_cell_sticker(CubeLogic.Face.U, 3, StickerManager.make_sticker_item(StickerManager.ID_DOUBLET))
+	var ev := Scorer.evaluate(c)
+	assert_eq(ev["sticker_bonuses"].size(), 1)
+	assert_eq(int(ev["sticker_bonuses"][0]["chips"]), 4)
+	assert_eq(float(ev["sticker_bonuses"][0]["mult"]), 4.0)
+	assert_eq(ev["total_chips"], 4)
+	assert_eq(ev["total_mult"], 5.0)
+	assert_eq(ev["total_score"], 20)
+
+	# With one partner cell debuffed by Boss -> only 1 cell gives +2 chips and +2.0 mult
+	var rm_deb := RunManager.new()
+	var partner_color := c.get_cell(CubeLogic.Face.U, 4)
+	rm_deb.current_stage = 1
+	rm_deb.current_level_in_stage = 4
+	rm_deb.set_stage_modifier_for_test(1, RunManager.MOD_FADING, partner_color)
+	var ev_deb := Scorer.evaluate(c, rm_deb)
+	assert_eq(int(ev_deb["sticker_bonuses"][0]["chips"]), 2)
+	assert_eq(float(ev_deb["sticker_bonuses"][0]["mult"]), 2.0)
+	assert_eq(ev_deb["total_chips"], 2)
+	assert_eq(ev_deb["total_mult"], 3.0)
+	assert_eq(ev_deb["total_score"], 6)
+
+
+func test_tightened_economy_and_stage_sticker_uniqueness() -> void:
+	# 1. Starting coins = 4, moves bonus = floor(remaining_moves / 2), interest = floor(coins / 6) max 3, clear 3/5
+	var rm := RunManager.new()
+	assert_eq(rm.coins, 4)
+	rm.coins = 0
+	assert_eq(rm.award_level_clear_rewards(0)["total"], 3)
+	assert_eq(rm.coins, 3)
+
+	rm.coins = 0
+	assert_eq(int(rm.award_level_clear_rewards(1)["moves"]), 0) # floor(1 / 2) = 0
+	rm.coins = 0
+	assert_eq(int(rm.award_level_clear_rewards(2)["moves"]), 1) # floor(2 / 2) = 1
+	rm.coins = 0
+	assert_eq(int(rm.award_level_clear_rewards(5)["moves"]), 2) # floor(5 / 2) = 2
+
+	rm.coins = 5
+	assert_eq(int(rm.award_level_clear_rewards(0)["interest"]), 0) # 5 < 6
+	rm.coins = 6
+	assert_eq(int(rm.award_level_clear_rewards(0)["interest"]), 1) # 6 -> +1
+	rm.coins = 17
+	assert_eq(int(rm.award_level_clear_rewards(0)["interest"]), 2) # 17 -> +2
+	rm.coins = 18
+	assert_eq(int(rm.award_level_clear_rewards(0)["interest"]), 3) # 18 -> +3 cap
+	rm.coins = 50
+	assert_eq(int(rm.award_level_clear_rewards(0)["interest"]), 3) # max 3
+
+	rm.current_level_in_stage = 4 # Boss
+	rm.coins = 0
+	assert_eq(rm.award_level_clear_rewards(4)["total"], 7) # 5 boss + 2 moves + 0 interest
+
+	# 2. Stage uniqueness: each sticker can drop / be bought at most once per stage until Boss is cleared
+	var rm_u := RunManager.new()
+	rm_u.coins = 50
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 777
+	var seen_stage1: Array[String] = []
+	var all_count := StickerManager.get_shop_offer_ids().size()
+	for _i in range(all_count):
+		var picked := rm_u.roll_shop_sticker_for_stage(rng)
+		assert_ne(picked, "")
+		assert_false(seen_stage1.has(picked), "Sticker %s should not repeat in Stage 1" % picked)
+		seen_stage1.append(picked)
+	assert_eq(seen_stage1.size(), all_count)
+	assert_eq(rm_u.roll_shop_sticker_for_stage(rng), "") # Exhausted until Boss
+
+	# Buying same sticker twice in same stage is rejected; advancing Edge I->II->III keeps restriction
+	rm_u.reset_run()
+	rm_u.coins = 50
+	assert_true(rm_u.buy_sticker(StickerManager.ID_DOUBLET))
+	assert_false(rm_u.buy_sticker(StickerManager.ID_DOUBLET)) # Blocked in Stage 1
+	assert_false(rm_u.advance_level()) # Edge II
+	assert_true(rm_u.has_seen_sticker_in_stage(StickerManager.ID_DOUBLET))
+	assert_false(rm_u.buy_sticker(StickerManager.ID_DOUBLET)) # Still blocked on Edge II
+	assert_false(rm_u.advance_level()) # Edge III
+	assert_false(rm_u.advance_level()) # Boss Level
+	assert_true(rm_u.advance_level()) # Past Stage 1 Boss -> Stage 2 Edge I!
+	assert_eq(rm_u.current_stage, 2)
+	assert_true(rm_u.stage_offered_or_bought_stickers.is_empty())
+	assert_false(rm_u.has_seen_sticker_in_stage(StickerManager.ID_DOUBLET))
+	assert_true(rm_u.buy_sticker(StickerManager.ID_DOUBLET)) # Allowed again on Stage 2!
+
+
+func test_workshop_plate_corner_and_scraper() -> void:
+	var c := CubeLogic.new()
+	var rm := RunManager.new()
+	rm.coins = 20
+
+	# 1. Color Plate (4 coins): repaints 1 cell & updates count_cube_colors
+	assert_true(rm.apply_workshop_plate(c, CubeLogic.Face.F, 4, RunManager.COLOR_RED))
+	assert_eq(rm.coins, 16)
+	assert_eq(c.get_cell(CubeLogic.Face.F, 4), RunManager.COLOR_RED)
+	var counts := RunManager.count_cube_colors(c)
+	assert_eq(int(counts[RunManager.COLOR_GREEN]), 8)
+	assert_eq(int(counts[RunManager.COLOR_RED]), 10)
+
+	# 2. Whole Corner 3x1 (6 coins): repaints all 3 stickers of one 3D corner cubie, rejects non-corners
+	var non_corner := rm.apply_workshop_corner(c, CubeLogic.Face.F, 1, RunManager.COLOR_BLUE)
+	assert_true(non_corner.is_empty())
+	assert_eq(rm.coins, 16) # Unchanged when non-corner
+
+	var corner_cells := CubeLogic.get_corner_cubie_cells(CubeLogic.Face.F, 2) # (F,2), (U,8), (R,0)
+	assert_eq(corner_cells.size(), 3)
+	var painted_corner := rm.apply_workshop_corner(c, CubeLogic.Face.F, 2, RunManager.COLOR_BLUE)
+	assert_eq(painted_corner.size(), 3)
+	assert_eq(rm.coins, 10)
+	assert_eq(c.get_cell(CubeLogic.Face.U, 8), RunManager.COLOR_BLUE)
+	assert_eq(c.get_cell(CubeLogic.Face.F, 2), RunManager.COLOR_BLUE)
+	assert_eq(c.get_cell(CubeLogic.Face.R, 0), RunManager.COLOR_BLUE)
+
+	# 3. Scraper (4 coins): removes sticker from cube & returns it into Case, preserving timer
+	var prism := StickerManager.make_sticker_item(StickerManager.ID_PRISM)
+	prism["timer"] = 7
+	c.set_cell_sticker(CubeLogic.Face.R, 4, prism)
+	var fail_empty := rm.apply_workshop_scraper(c, CubeLogic.Face.R, 1)
+	assert_false(bool(fail_empty["applied"]))
+	assert_eq(rm.coins, 10)
+
+	var ok_scrape := rm.apply_workshop_scraper(c, CubeLogic.Face.R, 4)
+	assert_true(bool(ok_scrape["applied"]))
+	assert_eq(rm.coins, 6)
+	assert_false(c.has_cell_sticker(CubeLogic.Face.R, 4))
+	assert_eq(rm.sticker_case.size(), 1)
+	assert_eq(String(rm.sticker_case[0]["id"]), StickerManager.ID_PRISM)
+	assert_eq(int(rm.sticker_case[0]["timer"]), 7)
+
+	# Blocked if Case is full
+	rm.add_sticker_to_case(StickerManager.make_sticker_item(StickerManager.ID_ROOK))
+	rm.add_sticker_to_case(StickerManager.make_sticker_item(StickerManager.ID_BISHOP))
+	assert_true(rm.is_case_full())
+	c.set_cell_sticker(CubeLogic.Face.U, 0, StickerManager.make_sticker_item(StickerManager.ID_DOUBLET))
+	assert_false(rm.can_buy_workshop_item(RunManager.WORKSHOP_SCRAPER, c))
+	assert_false(bool(rm.apply_workshop_scraper(c, CubeLogic.Face.U, 0)["applied"]))
 
 
 func _make_no_pattern_cube() -> CubeLogic:

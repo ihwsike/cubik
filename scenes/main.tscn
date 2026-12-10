@@ -276,6 +276,24 @@ autowrap_mode = 2
 layout_mode = 2
 text = "• Доп. клетка цвета: +5 и +0.1 / +0.2 / +0.3×"
 
+[node name="RingRule" type="Label" parent="HUD/Root/LegendPanel/Pad/List" unique_id=455581592]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.9254902, 0.9411765, 0.94509804, 1)
+theme_override_font_sizes/font_size = 13
+text = "• Кольцо (8 вокруг центра): 90 × 5"
+
+[node name="CrossPlusRule" type="Label" parent="HUD/Root/LegendPanel/Pad/List" unique_id=14390600]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.9254902, 0.9411765, 0.94509804, 1)
+theme_override_font_sizes/font_size = 13
+text = "• Крест (5 в форме +): 40 × 2.5"
+
+[node name="DiagRule" type="Label" parent="HUD/Root/LegendPanel/Pad/List" unique_id=1983501277]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.9254902, 0.9411765, 0.94509804, 1)
+theme_override_font_sizes/font_size = 13
+text = "• Диагональ (3 наискосок): 15 × 2"
+
 [node name="ComboLogPanel" type="PanelContainer" parent="HUD/Root" unique_id=1855167964]
 custom_minimum_size = Vector2(268, 0)
 layout_mode = 0

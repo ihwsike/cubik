@@ -122,6 +122,8 @@ const SLICE_STRIPS_CW: Dictionary = {
 
 var cells: PackedInt32Array = PackedInt32Array()
 var cell_stickers: Array[Dictionary] = []
+var cell_chip_bonuses: PackedInt32Array = PackedInt32Array()
+var jammed_cells: Array[bool] = []
 var locked_faces: Array[bool] = [false, false, false, false, false, false]
 
 
@@ -133,16 +135,63 @@ func reset_solved() -> void:
 	cells.resize(TOTAL_CELLS)
 	cell_stickers.clear()
 	cell_stickers.resize(TOTAL_CELLS)
+	cell_chip_bonuses.resize(TOTAL_CELLS)
+	jammed_cells.clear()
+	jammed_cells.resize(TOTAL_CELLS)
 	for face in range(FACE_COUNT):
 		var base := face * CELLS_PER_FACE
 		for i in range(CELLS_PER_FACE):
 			cells[base + i] = face
 			cell_stickers[base + i] = {}
+			cell_chip_bonuses[base + i] = 0
+			jammed_cells[base + i] = false
 	clear_locks()
 
 
 func clear_locks() -> void:
 	locked_faces = [false, false, false, false, false, false]
+
+
+func clear_jammed_cells() -> void:
+	jammed_cells.resize(TOTAL_CELLS)
+	for i in range(TOTAL_CELLS):
+		jammed_cells[i] = false
+
+
+func is_cell_jammed(face: int, index: int) -> bool:
+	var flat_idx := face * CELLS_PER_FACE + index
+	if flat_idx < 0 or flat_idx >= jammed_cells.size():
+		return false
+	return jammed_cells[flat_idx]
+
+
+func set_cell_jammed(face: int, index: int, jammed: bool) -> void:
+	var flat_idx := face * CELLS_PER_FACE + index
+	if flat_idx >= 0 and flat_idx < jammed_cells.size():
+		jammed_cells[flat_idx] = jammed
+
+
+func apply_random_jammed_cells(count: int = 2, rng: RandomNumberGenerator = null) -> Array[Dictionary]:
+	clear_jammed_cells()
+	var r := rng
+	if r == null:
+		r = RandomNumberGenerator.new()
+		r.randomize()
+	var pool: Array[Dictionary] = []
+	for f in VISIBLE_FACES:
+		for idx in range(CELLS_PER_FACE):
+			pool.append({"face": f, "index": idx})
+	for i in range(pool.size() - 1, 0, -1):
+		var j := r.randi_range(0, i)
+		var tmp := pool[i]
+		pool[i] = pool[j]
+		pool[j] = tmp
+	var out: Array[Dictionary] = []
+	for k in range(mini(count, pool.size())):
+		var pick: Dictionary = pool[k]
+		set_cell_jammed(int(pick["face"]), int(pick["index"]), true)
+		out.append(pick)
+	return out
 
 
 func is_face_locked(face: int) -> bool:
@@ -169,6 +218,8 @@ func clone() -> CubeLogic:
 	copy.cell_stickers.resize(TOTAL_CELLS)
 	for i in range(TOTAL_CELLS):
 		copy.cell_stickers[i] = cell_stickers[i].duplicate(true)
+	copy.cell_chip_bonuses = cell_chip_bonuses.duplicate()
+	copy.jammed_cells = jammed_cells.duplicate()
 	copy.locked_faces = locked_faces.duplicate()
 	return copy
 
@@ -197,10 +248,113 @@ func has_cell_sticker(face: int, index: int) -> bool:
 	return not cell_stickers[flat_idx].is_empty()
 
 
+func has_any_cell_sticker() -> bool:
+	for st in cell_stickers:
+		if not (st as Dictionary).is_empty():
+			return true
+	return false
+
+
+func paint_cell(face: int, index: int, color_id: int) -> bool:
+	if face < 0 or face >= FACE_COUNT or index < 0 or index >= CELLS_PER_FACE:
+		return false
+	if color_id < 0 or color_id >= STICKER_COLORS.size():
+		return false
+	cells[face * CELLS_PER_FACE + index] = color_id
+	return true
+
+
+## Returns all 3 (face, index) pairs belonging to the same 3D corner cubie, or [] if (face, index) is not a corner.
+static func get_corner_cubie_cells(face: int, index: int) -> Array[Dictionary]:
+	if face < 0 or face >= FACE_COUNT or not (index in [0, 2, 6, 8]):
+		return []
+	var row := floori(float(index) / 3.0)
+	var col := index % 3
+	var lu := col - 1
+	var lv := row - 1
+	var cx := 0
+	var cy := 0
+	var cz := 0
+	match face:
+		Face.U:
+			cx = lu
+			cy = 1
+			cz = lv
+		Face.D:
+			cx = lu
+			cy = -1
+			cz = -lv
+		Face.F:
+			cx = lu
+			cy = -lv
+			cz = 1
+		Face.B:
+			cx = -lu
+			cy = -lv
+			cz = -1
+		Face.R:
+			cx = 1
+			cy = -lv
+			cz = -lu
+		Face.L:
+			cx = -1
+			cy = -lv
+			cz = lu
+	if absi(cx) != 1 or absi(cy) != 1 or absi(cz) != 1:
+		return []
+
+	var out: Array[Dictionary] = []
+	if cy == 1:
+		out.append({"face": Face.U, "index": (cz + 1) * 3 + (cx + 1)})
+	else:
+		out.append({"face": Face.D, "index": (1 - cz) * 3 + (cx + 1)})
+	if cz == 1:
+		out.append({"face": Face.F, "index": (1 - cy) * 3 + (cx + 1)})
+	else:
+		out.append({"face": Face.B, "index": (1 - cy) * 3 + (1 - cx)})
+	if cx == 1:
+		out.append({"face": Face.R, "index": (1 - cy) * 3 + (1 - cz)})
+	else:
+		out.append({"face": Face.L, "index": (1 - cy) * 3 + (cz + 1)})
+	return out
+
+
+func paint_corner_cubie(face: int, index: int, color_id: int) -> Array[Dictionary]:
+	if color_id < 0 or color_id >= STICKER_COLORS.size():
+		return []
+	var corner_cells := get_corner_cubie_cells(face, index)
+	if corner_cells.is_empty():
+		return []
+	for cell_ref in corner_cells:
+		paint_cell(int(cell_ref["face"]), int(cell_ref["index"]), color_id)
+	return corner_cells
+
+
 func clear_cell_sticker(face: int, index: int) -> void:
 	var flat_idx := face * CELLS_PER_FACE + index
 	if flat_idx >= 0 and flat_idx < cell_stickers.size():
 		cell_stickers[flat_idx] = {}
+
+
+func get_cell_chip_bonus(face: int, index: int) -> int:
+	var flat_idx := face * CELLS_PER_FACE + index
+	if flat_idx < 0 or flat_idx >= cell_chip_bonuses.size():
+		return 0
+	return cell_chip_bonuses[flat_idx]
+
+
+func add_cell_chip_bonus(face: int, index: int, amount: int) -> int:
+	var flat_idx := face * CELLS_PER_FACE + index
+	if flat_idx < 0 or flat_idx >= cell_chip_bonuses.size():
+		return 0
+	cell_chip_bonuses[flat_idx] += amount
+	return cell_chip_bonuses[flat_idx]
+
+
+func set_cell_chip_bonus(face: int, index: int, amount: int) -> void:
+	var flat_idx := face * CELLS_PER_FACE + index
+	if flat_idx >= 0 and flat_idx < cell_chip_bonuses.size():
+		cell_chip_bonuses[flat_idx] = maxi(0, amount)
 
 
 func get_face(face: int) -> PackedInt32Array:
@@ -263,18 +417,44 @@ static func get_touched_faces_for_slice(slice: int) -> Array[int]:
 			return []
 
 
+func is_layer_blocked_by_jam(face: int) -> bool:
+	if face < 0 or face >= FACE_COUNT:
+		return false
+	var base := face * CELLS_PER_FACE
+	for i in range(CELLS_PER_FACE):
+		if base + i < jammed_cells.size() and jammed_cells[base + i]:
+			return true
+	var strips: Array = ADJACENT_STRIPS_CW.get(face, [])
+	for strip in strips:
+		for flat_idx in strip:
+			var fi := int(flat_idx)
+			if fi >= 0 and fi < jammed_cells.size() and jammed_cells[fi]:
+				return true
+	return false
+
+
+func is_slice_blocked_by_jam(slice: int) -> bool:
+	var strips: Array = SLICE_STRIPS_CW.get(slice, [])
+	for strip in strips:
+		for flat_idx in strip:
+			var fi := int(flat_idx)
+			if fi >= 0 and fi < jammed_cells.size() and jammed_cells[fi]:
+				return true
+	return false
+
+
 func is_layer_move_blocked(face: int) -> bool:
 	for f in get_touched_faces_for_layer(face):
 		if locked_faces[f]:
 			return true
-	return false
+	return is_layer_blocked_by_jam(face)
 
 
 func is_slice_move_blocked(slice: int) -> bool:
 	for f in get_touched_faces_for_slice(slice):
 		if locked_faces[f]:
 			return true
-	return false
+	return is_slice_blocked_by_jam(slice)
 
 
 ## Rotates one of the 6 outer layers clockwise or counter-clockwise.
@@ -456,6 +636,8 @@ static func get_visible_slice_cells(slice: int) -> Dictionary:
 func _rotate_face_stickers(face: int, clockwise: bool) -> void:
 	var b := face * CELLS_PER_FACE
 	var old := cells.slice(b, b + CELLS_PER_FACE)
+	var old_bonuses := cell_chip_bonuses.slice(b, b + CELLS_PER_FACE)
+	var old_jam := jammed_cells.slice(b, b + CELLS_PER_FACE)
 	var old_st: Array[Dictionary] = []
 	old_st.resize(CELLS_PER_FACE)
 	for i in range(CELLS_PER_FACE):
@@ -466,6 +648,8 @@ func _rotate_face_stickers(face: int, clockwise: bool) -> void:
 		var src: int = map_idx[i]
 		cells[b + i] = old[src]
 		cell_stickers[b + i] = old_st[src]
+		cell_chip_bonuses[b + i] = old_bonuses[src]
+		jammed_cells[b + i] = old_jam[src]
 
 
 func _cycle_4_strips(s0: Array, s1: Array, s2: Array, s3: Array) -> void:
@@ -475,16 +659,28 @@ func _cycle_4_strips(s0: Array, s1: Array, s2: Array, s3: Array) -> void:
 	var st_tmp0: Dictionary = cell_stickers[s3[0]]
 	var st_tmp1: Dictionary = cell_stickers[s3[1]]
 	var st_tmp2: Dictionary = cell_stickers[s3[2]]
+	var cb_tmp0 := cell_chip_bonuses[s3[0]]
+	var cb_tmp1 := cell_chip_bonuses[s3[1]]
+	var cb_tmp2 := cell_chip_bonuses[s3[2]]
+	var jm_tmp0 := jammed_cells[s3[0]]
+	var jm_tmp1 := jammed_cells[s3[1]]
+	var jm_tmp2 := jammed_cells[s3[2]]
 
 	for i in range(3):
 		cells[s3[i]] = cells[s2[i]]
 		cell_stickers[s3[i]] = cell_stickers[s2[i]]
+		cell_chip_bonuses[s3[i]] = cell_chip_bonuses[s2[i]]
+		jammed_cells[s3[i]] = jammed_cells[s2[i]]
 	for i in range(3):
 		cells[s2[i]] = cells[s1[i]]
 		cell_stickers[s2[i]] = cell_stickers[s1[i]]
+		cell_chip_bonuses[s2[i]] = cell_chip_bonuses[s1[i]]
+		jammed_cells[s2[i]] = jammed_cells[s1[i]]
 	for i in range(3):
 		cells[s1[i]] = cells[s0[i]]
 		cell_stickers[s1[i]] = cell_stickers[s0[i]]
+		cell_chip_bonuses[s1[i]] = cell_chip_bonuses[s0[i]]
+		jammed_cells[s1[i]] = jammed_cells[s0[i]]
 
 	cells[s0[0]] = tmp0
 	cells[s0[1]] = tmp1
@@ -492,6 +688,12 @@ func _cycle_4_strips(s0: Array, s1: Array, s2: Array, s3: Array) -> void:
 	cell_stickers[s0[0]] = st_tmp0
 	cell_stickers[s0[1]] = st_tmp1
 	cell_stickers[s0[2]] = st_tmp2
+	cell_chip_bonuses[s0[0]] = cb_tmp0
+	cell_chip_bonuses[s0[1]] = cb_tmp1
+	cell_chip_bonuses[s0[2]] = cb_tmp2
+	jammed_cells[s0[0]] = jm_tmp0
+	jammed_cells[s0[1]] = jm_tmp1
+	jammed_cells[s0[2]] = jm_tmp2
 
 
 func _cycle_4_locks(f0: int, f1: int, f2: int, f3: int) -> void:

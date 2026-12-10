@@ -11,19 +11,32 @@ enum TensionPreset {
 
 const SETTINGS_PATH := "user://settings.cfg"
 const SECTION := "cube_physics"
+const CONFIG_VERSION := 3
 
-const TURN_SPEED_MIN := 0.05
-const TURN_SPEED_MAX := 0.35
-const TURN_SPEED_DEFAULT := 0.14
+const TURN_SPEED_MIN := 0.12
+const TURN_SPEED_MAX := 0.55
+const TURN_SPEED_DEFAULT := 0.35
 
-const DRAG_THRESHOLD_MIN := 20.0
-const DRAG_THRESHOLD_MAX := 45.0
-const DRAG_THRESHOLD_DEFAULT := 35.0
+const TENSION_PRESET_DEFAULT := TensionPreset.TIGHT
+
+const DRAG_THRESHOLD_MIN := 25.0
+const DRAG_THRESHOLD_MAX := 65.0
+const DRAG_THRESHOLD_DEFAULT := 45.0
+
+const PIXELATION_MIN := 0.25
+const PIXELATION_MAX := 1.0
+const PIXELATION_DEFAULT := 1.0
+
+const SCREEN_SHAKE_MIN := 0.0
+const SCREEN_SHAKE_MAX := 2.5
+const SCREEN_SHAKE_DEFAULT := 1.5
 
 var turn_speed: float = TURN_SPEED_DEFAULT
-var tension_preset: int = TensionPreset.BALANCE
-var tension_stiffness: float = 0.5
+var tension_preset: int = TENSION_PRESET_DEFAULT
+var tension_stiffness: float = 1.0
 var drag_threshold: float = DRAG_THRESHOLD_DEFAULT
+var pixelation_scale: float = PIXELATION_DEFAULT
+var screen_shake_scale: float = SCREEN_SHAKE_DEFAULT
 
 
 func _ready() -> void:
@@ -33,29 +46,36 @@ func _ready() -> void:
 func load_settings() -> void:
 	var cfg := ConfigFile.new()
 	var err := cfg.load(SETTINGS_PATH)
-	if err == OK:
+	if err == OK and int(cfg.get_value(SECTION, "config_version", 1)) >= CONFIG_VERSION:
 		turn_speed = clampf(float(cfg.get_value(SECTION, "turn_speed", TURN_SPEED_DEFAULT)), TURN_SPEED_MIN, TURN_SPEED_MAX)
-		tension_preset = clampi(int(cfg.get_value(SECTION, "tension_preset", TensionPreset.BALANCE)), 0, 2)
+		tension_preset = clampi(int(cfg.get_value(SECTION, "tension_preset", TENSION_PRESET_DEFAULT)), 0, 2)
 		tension_stiffness = _preset_to_stiffness(tension_preset)
 		drag_threshold = clampf(float(cfg.get_value(SECTION, "drag_threshold", DRAG_THRESHOLD_DEFAULT)), DRAG_THRESHOLD_MIN, DRAG_THRESHOLD_MAX)
+		pixelation_scale = clampf(snappedf(float(cfg.get_value(SECTION, "pixelation_scale", PIXELATION_DEFAULT)), 0.05), PIXELATION_MIN, PIXELATION_MAX)
+		screen_shake_scale = clampf(snappedf(float(cfg.get_value(SECTION, "screen_shake_scale", SCREEN_SHAKE_DEFAULT)), 0.05), SCREEN_SHAKE_MIN, SCREEN_SHAKE_MAX)
 	else:
 		reset_defaults()
 
 
 func save_settings() -> void:
 	var cfg := ConfigFile.new()
+	cfg.set_value(SECTION, "config_version", CONFIG_VERSION)
 	cfg.set_value(SECTION, "turn_speed", turn_speed)
 	cfg.set_value(SECTION, "tension_preset", tension_preset)
 	cfg.set_value(SECTION, "tension_stiffness", tension_stiffness)
 	cfg.set_value(SECTION, "drag_threshold", drag_threshold)
+	cfg.set_value(SECTION, "pixelation_scale", pixelation_scale)
+	cfg.set_value(SECTION, "screen_shake_scale", screen_shake_scale)
 	cfg.save(SETTINGS_PATH)
 
 
 func reset_defaults() -> void:
 	turn_speed = TURN_SPEED_DEFAULT
-	tension_preset = TensionPreset.BALANCE
+	tension_preset = TENSION_PRESET_DEFAULT
 	tension_stiffness = _preset_to_stiffness(tension_preset)
 	drag_threshold = DRAG_THRESHOLD_DEFAULT
+	pixelation_scale = PIXELATION_DEFAULT
+	screen_shake_scale = SCREEN_SHAKE_DEFAULT
 	save_settings()
 	settings_changed.emit()
 
@@ -79,18 +99,30 @@ func set_drag_threshold(deg: float) -> void:
 	settings_changed.emit()
 
 
+func set_pixelation_scale(value: float) -> void:
+	pixelation_scale = clampf(snappedf(value, 0.05), PIXELATION_MIN, PIXELATION_MAX)
+	save_settings()
+	settings_changed.emit()
+
+
+func set_screen_shake_scale(value: float) -> void:
+	screen_shake_scale = clampf(snappedf(value, 0.05), SCREEN_SHAKE_MIN, SCREEN_SHAKE_MAX)
+	save_settings()
+	settings_changed.emit()
+
+
 func get_finish_duration() -> float:
 	if tension_preset == TensionPreset.LOOSE:
-		return clampf(turn_speed * 1.45, 0.08, 0.48)
+		return clampf(turn_speed * 1.35, 0.12, 0.72)
 	return turn_speed
 
 
 func get_snap_back_duration() -> float:
 	if tension_preset == TensionPreset.TIGHT:
-		return clampf(turn_speed * 0.85, 0.07, 0.25)
+		return clampf(turn_speed * 0.75, 0.10, 0.42)
 	if tension_preset == TensionPreset.LOOSE:
-		return clampf(turn_speed * 1.9, 0.14, 0.55)
-	return clampf(turn_speed * 1.15, 0.09, 0.36)
+		return clampf(turn_speed * 1.65, 0.16, 0.85)
+	return clampf(turn_speed * 1.10, 0.12, 0.62)
 
 
 func get_tween_transition() -> Tween.TransitionType:

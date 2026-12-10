@@ -1,7 +1,7 @@
 class_name Scorer
 extends RefCounted
 ## Priority-based scorer scanning all 27 cells across the 3 visible faces (U, F, R).
-## Priority: Full Face (9) > Double Row 2x3 (6 + extras) > Line (3 + extras) > Pair (2) > Single (1).
+## Priority: Full Face (9) > Ring (8) > Double Row 2x3 (6+extras) > Cross (5+extras) > Line (3+extras) > Diagonal (3+extras) > Pair (2).
 ## Debuffed cells (e.g. White during Boss 1) are excluded and yield 0 chips/mult.
 
 const BASE_MULT := 1.0
@@ -9,11 +9,20 @@ const BASE_MULT := 1.0
 const FULL_FACE_CHIPS := 150
 const FULL_FACE_MULT := 7.0
 
+const RING_CHIPS := 90
+const RING_MULT := 4.0
+
 const DOUBLE_ROW_CHIPS := 50
 const DOUBLE_ROW_MULT := 2.0
 
+const CROSS_CHIPS := 40
+const CROSS_MULT := 1.5
+
 const LINE_CHIPS := 20
 const LINE_MULT := 1.0
+
+const DIAGONAL_CHIPS := 15
+const DIAGONAL_MULT := 1.0
 
 const EXTRA_CELL_CHIPS := 5
 const EXTRA_CELL_MULT := 0.1
@@ -24,6 +33,9 @@ const PAIR_MULT := 0.0
 const SINGLE_CHIPS := 1
 const SINGLE_MULT := 0.0
 
+const RING_PATTERN: Array[int] = [0, 1, 2, 3, 5, 6, 7, 8]
+const CROSS_PATTERN: Array[int] = [1, 3, 4, 5, 7]
+
 ## 2x3 contiguous blocks of 6 cells (top/bottom 2 rows, left/right 2 cols).
 const DOUBLE_ROW_PATTERNS: Array[Array] = [
 	[0, 1, 2, 3, 4, 5], # Top 2 rows
@@ -32,7 +44,7 @@ const DOUBLE_ROW_PATTERNS: Array[Array] = [
 	[1, 4, 7, 2, 5, 8], # Right 2 cols
 ]
 
-## Horizontal and vertical 3-in-a-row lines (no diagonals).
+## Horizontal and vertical 3-in-a-row lines.
 const LINE_PATTERNS: Array[Array] = [
 	[0, 1, 2], # Top row
 	[3, 4, 5], # Middle row
@@ -40,6 +52,12 @@ const LINE_PATTERNS: Array[Array] = [
 	[0, 3, 6], # Left col
 	[1, 4, 7], # Middle col
 	[2, 5, 8], # Right col
+]
+
+## Main and anti-diagonal 3-cell patterns.
+const DIAGONAL_PATTERNS: Array[Array] = [
+	[0, 4, 8], # (0,0)-(1,1)-(2,2)
+	[2, 4, 6], # (0,2)-(1,1)-(2,0)
 ]
 
 ## Horizontal and vertical adjacent 2-cell pairs (no diagonals).
@@ -81,7 +99,13 @@ static func evaluate(cube: CubeLogic, run_mgr: RunManager = null, score_single_c
 
 	for face in CubeLogic.VISIBLE_FACES:
 		var face_cells := cube.get_face(face)
-		var face_res := _evaluate_face(face, face_cells, debuffed_color, score_single_cells, run_mgr)
+		var face_stickers: Array[Dictionary] = []
+		var face_cell_bonuses := PackedInt32Array()
+		face_cell_bonuses.resize(CubeLogic.CELLS_PER_FACE)
+		for cell_i in range(CubeLogic.CELLS_PER_FACE):
+			face_stickers.append(cube.get_cell_sticker(face, cell_i))
+			face_cell_bonuses[cell_i] = cube.get_cell_chip_bonus(face, cell_i)
+		var face_res := _evaluate_face(face, face_cells, debuffed_color, score_single_cells, run_mgr, face_stickers, face_cell_bonuses)
 		var face_highlight: Array[int] = []
 		debuffed_count += int(face_res["debuffed_count"])
 
@@ -112,7 +136,8 @@ static func evaluate(cube: CubeLogic, run_mgr: RunManager = null, score_single_c
 
 	var sticker_bonuses: Array[Dictionary] = StickerManager.evaluate_visible_bonuses(cube, run_mgr)
 	for sb in sticker_bonuses:
-		total_chips += int(sb["chips"])
+		total_chips += int(sb.get("chips", 0))
+		major_mult += float(sb.get("mult", 0.0))
 
 	major_mult = _round_tenth(major_mult)
 	var total_mult := _round_tenth(BASE_MULT + major_mult)
@@ -133,13 +158,123 @@ static func evaluate(cube: CubeLogic, run_mgr: RunManager = null, score_single_c
 	}
 
 
-static func _evaluate_face(face: int, f: PackedInt32Array, debuffed_color: int = -1, score_single_cells: bool = false, run_mgr: RunManager = null) -> Dictionary:
+static func _evaluate_face(
+	face: int,
+	f: PackedInt32Array,
+	debuffed_color: int = -1,
+	score_single_cells: bool = false,
+	run_mgr: RunManager = null,
+	face_stickers: Array[Dictionary] = [],
+	face_cell_bonuses: PackedInt32Array = PackedInt32Array()
+) -> Dictionary:
+	var face_center_color: int = f[4]
+	var stickers_disabled := (run_mgr != null and run_mgr.is_stickers_disabled())
+	var prism_indices: Array[int] = []
+	if not stickers_disabled:
+		for idx in range(mini(9, face_stickers.size())):
+			var st: Dictionary = face_stickers[idx]
+			if st.is_empty():
+				continue
+			if String(st.get("id", "")) != StickerManager.ID_PRISM:
+				continue
+			if int(st.get("timer", 0)) <= 0:
+				continue
+			if debuffed_color >= 0 and f[idx] == debuffed_color:
+				continue
+			prism_indices.append(idx)
+
+	if prism_indices.is_empty():
+		return _evaluate_face_fixed(face, f, debuffed_color, score_single_cells, run_mgr, face_center_color, face_cell_bonuses)
+
+	var candidates: Array[int] = []
+	for cid in RunManager.COLOR_ORDER:
+		if debuffed_color >= 0 and cid == debuffed_color:
+			continue
+		candidates.append(cid)
+	if candidates.is_empty():
+		return _evaluate_face_fixed(face, f, debuffed_color, score_single_cells, run_mgr, face_center_color, face_cell_bonuses)
+
+	var best_res: Dictionary = {}
+	var best_rank := -1.0
+	var temp_f := f.duplicate()
+
+	if prism_indices.size() == 1:
+		var p0 := prism_indices[0]
+		for cid in candidates:
+			temp_f[p0] = cid
+			var cand_res := _evaluate_face_fixed(face, temp_f, debuffed_color, score_single_cells, run_mgr, face_center_color, face_cell_bonuses)
+			var rank := _score_face_result_rank(cand_res, cid == f[p0])
+			if rank > best_rank:
+				best_rank = rank
+				best_res = cand_res
+		return best_res
+	elif prism_indices.size() == 2:
+		var p0 := prism_indices[0]
+		var p1 := prism_indices[1]
+		for c0 in candidates:
+			temp_f[p0] = c0
+			for c1 in candidates:
+				temp_f[p1] = c1
+				var cand_res := _evaluate_face_fixed(face, temp_f, debuffed_color, score_single_cells, run_mgr, face_center_color, face_cell_bonuses)
+				var rank := _score_face_result_rank(cand_res, c0 == f[p0] and c1 == f[p1])
+				if rank > best_rank:
+					best_rank = rank
+					best_res = cand_res
+		return best_res
+	else:
+		# For 3+ Prisms on one face: optimize iteratively across candidate colors + unified fill.
+		for cid in candidates:
+			for p_idx in prism_indices:
+				temp_f[p_idx] = cid
+			var uni_res := _evaluate_face_fixed(face, temp_f, debuffed_color, score_single_cells, run_mgr, face_center_color, face_cell_bonuses)
+			var uni_rank := _score_face_result_rank(uni_res, false)
+			if uni_rank > best_rank:
+				best_rank = uni_rank
+				best_res = uni_res
+		temp_f = f.duplicate()
+		for p_idx in prism_indices:
+			var best_c := temp_f[p_idx]
+			for cid in candidates:
+				temp_f[p_idx] = cid
+				var step_res := _evaluate_face_fixed(face, temp_f, debuffed_color, score_single_cells, run_mgr, face_center_color, face_cell_bonuses)
+				var step_rank := _score_face_result_rank(step_res, cid == f[p_idx])
+				if step_rank > best_rank:
+					best_rank = step_rank
+					best_res = step_res
+					best_c = cid
+			temp_f[p_idx] = best_c
+		return best_res
+
+
+static func _score_face_result_rank(face_res: Dictionary, keep_original_tie: bool) -> float:
+	var chips := 0
+	var mult := 0.0
+	for p in face_res["major"]:
+		chips += int(p["chips"])
+		mult += float(p["mult"])
+	for p in face_res["pairs"]:
+		chips += int(p["chips"])
+		mult += float(p["mult"])
+	for s in face_res["singles"]:
+		chips += int(s["chips"])
+	var est_score := float(chips) * (BASE_MULT + mult)
+	return est_score * 1000.0 + mult * 10.0 + float(chips) * 0.01 + (0.001 if keep_original_tie else 0.0)
+
+
+static func _evaluate_face_fixed(
+	face: int,
+	f: PackedInt32Array,
+	debuffed_color: int,
+	score_single_cells: bool,
+	run_mgr: RunManager,
+	face_center_color: int,
+	face_cell_bonuses: PackedInt32Array
+) -> Dictionary:
 	var major: Array[Dictionary] = []
 	var pairs: Array[Dictionary] = []
 	var singles: Array[Dictionary] = []
 	var used: Array[bool] = [false, false, false, false, false, false, false, false, false]
 	var face_name: String = str(CubeLogic.FACE_NAMES.get(face, "Грань"))
-	var face_center_color: int = f[4]
 	var debuffed_count := 0
 
 	if debuffed_color >= 0:
@@ -162,33 +297,61 @@ static func _evaluate_face(face: int, f: PackedInt32Array, debuffed_color: int =
 			"chips": FULL_FACE_CHIPS,
 			"mult": FULL_FACE_MULT,
 		})
-		return _finalize_face_result(major, pairs, singles, debuffed_count, face_center_color, run_mgr)
+		return _finalize_face_result(major, pairs, singles, debuffed_count, face_center_color, run_mgr, face_cell_bonuses)
 
-	# 2. Double Row (2x3 block of 6 matching cells) + up to 2 extra cells of the same color on this face
+	# 2. Ring (8 perimeter cells matching, center (1,1) differs)
+	if _all_unused_and_equal(f, used, RING_PATTERN) and f[4] != f[0]:
+		_mark_used(used, RING_PATTERN)
+		major.append({
+			"type": "ring",
+			"label": "Кольцо",
+			"face": face,
+			"face_name": face_name,
+			"color": f[0],
+			"cells": RING_PATTERN.duplicate(),
+			"extra_count": 0,
+			"chips": RING_CHIPS,
+			"mult": RING_MULT,
+		})
+		return _finalize_face_result(major, pairs, singles, debuffed_count, face_center_color, run_mgr, face_cell_bonuses)
+
+	# 3. Double Row (2x3 block of 6 matching cells) + extra cells of same color
 	for block in DOUBLE_ROW_PATTERNS:
 		if _all_unused_and_equal(f, used, block):
-			var target_col: int = f[block[0]]
 			_mark_used(used, block)
-			var cells: Array = block.duplicate()
-			var extras := _consume_extra_cells(f, used, target_col)
-			for e_idx in extras:
-				cells.append(e_idx)
-			var extra_count := extras.size()
-			var label := "Двойной ряд (%d кл.)" % cells.size() if extra_count > 0 else "Двойной ряд"
-			major.append({
+			var dbl_entry := {
 				"type": "double_row",
-				"label": label,
+				"label": "Двойной ряд",
 				"face": face,
 				"face_name": face_name,
-				"color": target_col,
-				"cells": cells,
-				"extra_count": extra_count,
-				"chips": DOUBLE_ROW_CHIPS + extra_count * EXTRA_CELL_CHIPS,
-				"mult": _round_tenth(DOUBLE_ROW_MULT + _extra_cells_mult_bonus(extra_count)),
-			})
+				"color": f[block[0]],
+				"cells": block.duplicate(),
+				"extra_count": 0,
+				"chips": DOUBLE_ROW_CHIPS,
+				"mult": DOUBLE_ROW_MULT,
+			}
+			_attach_extra_cells(dbl_entry, "Двойной ряд", DOUBLE_ROW_CHIPS, DOUBLE_ROW_MULT, f, used)
+			major.append(dbl_entry)
 			break
 
-	# 3. Lines (3 matching cells horizontally or vertically)
+	# 4. Cross (5 matching cells in '+' shape [1,3,4,5,7]) + extra corner cells of same color
+	if _all_unused_and_equal(f, used, CROSS_PATTERN):
+		_mark_used(used, CROSS_PATTERN)
+		var cross_entry := {
+			"type": "cross",
+			"label": "Крест",
+			"face": face,
+			"face_name": face_name,
+			"color": f[4],
+			"cells": CROSS_PATTERN.duplicate(),
+			"extra_count": 0,
+			"chips": CROSS_CHIPS,
+			"mult": CROSS_MULT,
+		}
+		_attach_extra_cells(cross_entry, "Крест", CROSS_CHIPS, CROSS_MULT, f, used)
+		major.append(cross_entry)
+
+	# 5. Lines (3 matching cells horizontally or vertically) + extra cells of same color
 	var line_entries: Array[Dictionary] = []
 	for line in LINE_PATTERNS:
 		if _all_unused_and_equal(f, used, line):
@@ -204,38 +367,48 @@ static func _evaluate_face(face: int, f: PackedInt32Array, debuffed_color: int =
 				"chips": LINE_CHIPS,
 				"mult": LINE_MULT,
 			})
-
-	# Attach any remaining unused same-color cells (not part of another Line/Double Row) to each Line
 	for entry in line_entries:
-		var line_col: int = entry["color"]
-		var extras := _consume_extra_cells(f, used, line_col)
-		if not extras.is_empty():
-			var cells: Array = entry["cells"]
-			for e_idx in extras:
-				cells.append(e_idx)
-			var extra_count := extras.size()
-			entry["extra_count"] = extra_count
-			entry["label"] = "Линия (%d кл.)" % cells.size()
-			entry["chips"] = LINE_CHIPS + extra_count * EXTRA_CELL_CHIPS
-			entry["mult"] = _round_tenth(LINE_MULT + _extra_cells_mult_bonus(extra_count))
+		_attach_extra_cells(entry, "Линия", LINE_CHIPS, LINE_MULT, f, used)
 		major.append(entry)
 
-	# 4. Pairs (2 adjacent matching cells horizontally or vertically)
-	for pair in PAIR_PATTERNS:
-		if _all_unused_and_equal(f, used, pair):
-			_mark_used(used, pair)
-			pairs.append({
-				"type": "pair",
-				"label": "Пара",
+	# 6. Diagonals (3 matching cells along main or anti-diagonal) + extra cells of same color
+	var diag_entries: Array[Dictionary] = []
+	for diag in DIAGONAL_PATTERNS:
+		if _all_unused_and_equal(f, used, diag):
+			_mark_used(used, diag)
+			diag_entries.append({
+				"type": "diagonal",
+				"label": "Диагональ",
 				"face": face,
 				"face_name": face_name,
-				"color": f[pair[0]],
-				"cells": pair.duplicate(),
-				"chips": PAIR_CHIPS,
-				"mult": PAIR_MULT,
+				"color": f[diag[0]],
+				"cells": diag.duplicate(),
+				"extra_count": 0,
+				"chips": DIAGONAL_CHIPS,
+				"mult": DIAGONAL_MULT,
 			})
+	for entry in diag_entries:
+		_attach_extra_cells(entry, "Диагональ", DIAGONAL_CHIPS, DIAGONAL_MULT, f, used)
+		major.append(entry)
 
-	# 5. Single diamonds (disabled by default; enabled via modifier flag score_single_cells)
+	# 7. Pairs (2 adjacent matching cells horizontally or vertically; disabled under Perfectionism modifier)
+	var disable_pairs := (run_mgr != null and run_mgr.is_perfectionism_active())
+	if not disable_pairs:
+		for pair in PAIR_PATTERNS:
+			if _all_unused_and_equal(f, used, pair):
+				_mark_used(used, pair)
+				pairs.append({
+					"type": "pair",
+					"label": "Пара",
+					"face": face,
+					"face_name": face_name,
+					"color": f[pair[0]],
+					"cells": pair.duplicate(),
+					"chips": PAIR_CHIPS,
+					"mult": PAIR_MULT,
+				})
+
+	# 8. Single diamonds (disabled by default; enabled via modifier flag score_single_cells)
 	if score_single_cells:
 		for idx in range(9):
 			if not used[idx]:
@@ -251,7 +424,28 @@ static func _evaluate_face(face: int, f: PackedInt32Array, debuffed_color: int =
 					"mult": SINGLE_MULT,
 				})
 
-	return _finalize_face_result(major, pairs, singles, debuffed_count, face_center_color, run_mgr)
+	return _finalize_face_result(major, pairs, singles, debuffed_count, face_center_color, run_mgr, face_cell_bonuses)
+
+
+static func _attach_extra_cells(
+	entry: Dictionary,
+	base_label: String,
+	base_chips: int,
+	base_mult: float,
+	f: PackedInt32Array,
+	used: Array[bool]
+) -> void:
+	var extras := _consume_extra_cells(f, used, int(entry["color"]))
+	if extras.is_empty():
+		return
+	var cells: Array = entry["cells"]
+	for e_idx in extras:
+		cells.append(e_idx)
+	var extra_count := extras.size()
+	entry["extra_count"] = extra_count
+	entry["label"] = "%s (%d кл.)" % [base_label, cells.size()]
+	entry["chips"] = base_chips + extra_count * EXTRA_CELL_CHIPS
+	entry["mult"] = _round_tenth(base_mult + _extra_cells_mult_bonus(extra_count))
 
 
 static func _finalize_face_result(
@@ -260,14 +454,33 @@ static func _finalize_face_result(
 	singles: Array[Dictionary],
 	debuffed_count: int,
 	face_center_color: int,
-	run_mgr: RunManager
+	run_mgr: RunManager,
+	face_cell_bonuses: PackedInt32Array
 ) -> Dictionary:
-	if run_mgr != null:
-		for p in major:
+	for p in major:
+		_apply_cell_bonuses(p, face_cell_bonuses)
+		if run_mgr != null:
 			_apply_upgrade_bonuses(p, face_center_color, run_mgr)
-		for p in pairs:
+	for p in pairs:
+		_apply_cell_bonuses(p, face_cell_bonuses)
+		if run_mgr != null:
 			_apply_upgrade_bonuses(p, face_center_color, run_mgr)
+	for s in singles:
+		_apply_cell_bonuses(s, face_cell_bonuses)
 	return {"major": major, "pairs": pairs, "singles": singles, "debuffed_count": debuffed_count}
+
+
+static func _apply_cell_bonuses(entry: Dictionary, face_cell_bonuses: PackedInt32Array) -> void:
+	if face_cell_bonuses.is_empty():
+		return
+	var total_bonus := 0
+	for ci in entry.get("cells", []):
+		var idx := int(ci)
+		if idx >= 0 and idx < face_cell_bonuses.size():
+			total_bonus += face_cell_bonuses[idx]
+	if total_bonus > 0:
+		entry["chips"] = int(entry["chips"]) + total_bonus
+		entry["cell_bonus_chips"] = total_bonus
 
 
 static func _apply_upgrade_bonuses(entry: Dictionary, face_center_color: int, run_mgr: RunManager) -> void:

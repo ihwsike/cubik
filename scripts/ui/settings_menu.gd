@@ -7,21 +7,27 @@ signal test_click_requested
 
 @onready var backdrop: ColorRect = $Backdrop
 @onready var card: PanelContainer = $Center/Card
-@onready var lube_icon_slot: Control = $Center/Card/Pad/VBox/LubeSection/Pad/LubeBox/HeaderRow/LubeIconSlot
-@onready var lube_value_label: Label = $Center/Card/Pad/VBox/LubeSection/Pad/LubeBox/HeaderRow/LubeValueLabel
-@onready var lube_slider: HSlider = $Center/Card/Pad/VBox/LubeSection/Pad/LubeBox/LubeSlider
-@onready var dry_btn: Button = $Center/Card/Pad/VBox/LubeSection/Pad/LubeBox/TickRow/DryBtn
-@onready var std_btn: Button = $Center/Card/Pad/VBox/LubeSection/Pad/LubeBox/TickRow/StdBtn
-@onready var slick_btn: Button = $Center/Card/Pad/VBox/LubeSection/Pad/LubeBox/TickRow/SlickBtn
+@onready var lube_icon_slot: Control = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/LubeSection/Pad/LubeBox/HeaderRow/LubeIconSlot
+@onready var lube_value_label: Label = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/LubeSection/Pad/LubeBox/HeaderRow/LubeValueLabel
+@onready var lube_slider: HSlider = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/LubeSection/Pad/LubeBox/LubeSlider
+@onready var dry_btn: Button = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/LubeSection/Pad/LubeBox/TickRow/DryBtn
+@onready var std_btn: Button = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/LubeSection/Pad/LubeBox/TickRow/StdBtn
+@onready var slick_btn: Button = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/LubeSection/Pad/LubeBox/TickRow/SlickBtn
 
-@onready var screw_icon_slot: Control = $Center/Card/Pad/VBox/TensionSection/Pad/TensionBox/HeaderRow/ScrewIconSlot
-@onready var tight_btn: Button = $Center/Card/Pad/VBox/TensionSection/Pad/TensionBox/PresetRow/TightBtn
-@onready var balance_btn: Button = $Center/Card/Pad/VBox/TensionSection/Pad/TensionBox/PresetRow/BalanceBtn
-@onready var loose_btn: Button = $Center/Card/Pad/VBox/TensionSection/Pad/TensionBox/PresetRow/LooseBtn
-@onready var tension_desc_label: Label = $Center/Card/Pad/VBox/TensionSection/Pad/TensionBox/TensionDescLabel
+@onready var screw_icon_slot: Control = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/TensionSection/Pad/TensionBox/HeaderRow/ScrewIconSlot
+@onready var tight_btn: Button = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/TensionSection/Pad/TensionBox/PresetRow/TightBtn
+@onready var balance_btn: Button = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/TensionSection/Pad/TensionBox/PresetRow/BalanceBtn
+@onready var loose_btn: Button = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/TensionSection/Pad/TensionBox/PresetRow/LooseBtn
+@onready var tension_desc_label: Label = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/TensionSection/Pad/TensionBox/TensionDescLabel
 
-@onready var threshold_value_label: Label = $Center/Card/Pad/VBox/ThresholdSection/Pad/ThresholdBox/HeaderRow/ThresholdValueLabel
-@onready var threshold_slider: HSlider = $Center/Card/Pad/VBox/ThresholdSection/Pad/ThresholdBox/ThresholdSlider
+@onready var threshold_value_label: Label = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ThresholdSection/Pad/ThresholdBox/HeaderRow/ThresholdValueLabel
+@onready var threshold_slider: HSlider = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ThresholdSection/Pad/ThresholdBox/ThresholdSlider
+
+@onready var pixel_value_label: Label = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/PixelationSection/Pad/PixelBox/HeaderRow/PixelValueLabel
+@onready var pixel_slider: HSlider = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/PixelationSection/Pad/PixelBox/PixelSlider
+
+@onready var shake_value_label: Label = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ShakeSection/Pad/ShakeBox/HeaderRow/ShakeValueLabel
+@onready var shake_slider: HSlider = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ShakeSection/Pad/ShakeBox/ShakeSlider
 
 @onready var test_preview_slot: Control = $Center/Card/Pad/VBox/FooterRow/TestPreviewSlot
 @onready var test_btn: Button = $Center/Card/Pad/VBox/FooterRow/TestBtn
@@ -36,6 +42,9 @@ var _syncing_ui := false
 
 func _ready() -> void:
 	visible = false
+	z_index = 200
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	_apply_styles()
 	_build_custom_icons()
 	_connect_signals()
@@ -48,9 +57,11 @@ func _apply_styles() -> void:
 	card.add_theme_stylebox_override("panel", card_style)
 
 	for path in [
-		"Center/Card/Pad/VBox/LubeSection",
-		"Center/Card/Pad/VBox/TensionSection",
-		"Center/Card/Pad/VBox/ThresholdSection",
+		"Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/LubeSection",
+		"Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/TensionSection",
+		"Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ThresholdSection",
+		"Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/PixelationSection",
+		"Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ShakeSection",
 	]:
 		if has_node(path):
 			(get_node(path) as PanelContainer).add_theme_stylebox_override("panel", section_style)
@@ -84,21 +95,21 @@ func _connect_signals() -> void:
 		if _syncing_ui:
 			return
 		if sm != null:
-			# Left = 0.35s (slow/dry), Right = 0.05s (fast/ultra-slick)
-			sm.set_turn_speed(0.40 - val)
+			# Left = 0.55s (slow/dry), Right = 0.12s (fast/ultra-slick)
+			sm.set_turn_speed(0.67 - val)
 	)
 
 	dry_btn.pressed.connect(func() -> void:
 		if sm != null:
-			sm.set_turn_speed(0.28)
+			sm.set_turn_speed(0.48)
 	)
 	std_btn.pressed.connect(func() -> void:
 		if sm != null:
-			sm.set_turn_speed(0.14)
+			sm.set_turn_speed(0.35)
 	)
 	slick_btn.pressed.connect(func() -> void:
 		if sm != null:
-			sm.set_turn_speed(0.06)
+			sm.set_turn_speed(0.16)
 	)
 
 	tight_btn.pressed.connect(func() -> void:
@@ -119,6 +130,21 @@ func _connect_signals() -> void:
 			return
 		if sm != null:
 			sm.set_drag_threshold(val)
+	)
+
+	pixel_slider.value_changed.connect(func(val: float) -> void:
+		if _syncing_ui:
+			return
+		if sm != null:
+			# Left (0.25) = 1.0 (Выкл/HD), Right (1.0) = 0.25 (Макс пиксель) — zero dead zone
+			sm.set_pixelation_scale(1.25 - val)
+	)
+
+	shake_slider.value_changed.connect(func(val: float) -> void:
+		if _syncing_ui:
+			return
+		if sm != null:
+			sm.set_screen_shake_scale(val)
 	)
 
 	test_btn.pressed.connect(func() -> void:
@@ -144,6 +170,8 @@ func _connect_signals() -> void:
 
 func open_menu() -> void:
 	_sync_from_manager()
+	move_to_front()
+	z_index = 200
 	visible = true
 	card.pivot_offset = card.size * 0.5
 	card.scale = Vector2(0.84, 0.84)
@@ -172,28 +200,46 @@ func close_menu() -> void:
 
 func _sync_from_manager() -> void:
 	var sm := _get_sm()
-	var spd := 0.14
-	var preset := 1
-	var thresh := 35.0
+	var spd := 0.35
+	var preset := 0
+	var thresh := 45.0
+	var px := 1.0
+	var shake := 1.5
 	if sm != null:
 		spd = sm.turn_speed
 		preset = sm.tension_preset
 		thresh = sm.drag_threshold
+		px = sm.pixelation_scale
+		shake = sm.screen_shake_scale
 
 	_syncing_ui = true
-	lube_slider.value = clampf(0.40 - spd, 0.05, 0.35)
+	lube_slider.value = clampf(0.67 - spd, 0.12, 0.55)
 	lube_value_label.text = "%.2f с" % spd
 	threshold_slider.value = thresh
 	threshold_value_label.text = "%d°" % int(round(thresh))
+	pixel_slider.value = clampf(1.25 - px, 0.25, 1.0)
+	if px >= 0.999:
+		pixel_value_label.text = "Выкл"
+		pixel_value_label.add_theme_color_override("font_color", Color("#74EBD5"))
+	else:
+		pixel_value_label.text = "%.2f×" % px
+		pixel_value_label.add_theme_color_override("font_color", Color("#F9CA24"))
+	shake_slider.value = clampf(shake, 0.0, 2.5)
+	if shake <= 0.001:
+		shake_value_label.text = "Выкл"
+		shake_value_label.add_theme_color_override("font_color", Color("#94A3B8"))
+	else:
+		shake_value_label.text = "%d%%" % int(round(shake * 100.0))
+		shake_value_label.add_theme_color_override("font_color", Color("#F9CA24"))
 	_syncing_ui = false
 
-	# Update lube bottle fill level (0.35 -> 0.20, 0.05 -> 0.95)
-	var slick_norm := clampf((0.35 - spd) / 0.30, 0.0, 1.0)
+	# Update lube bottle fill level (0.55 -> 0.0, 0.12 -> 1.0)
+	var slick_norm := clampf((0.55 - spd) / 0.43, 0.0, 1.0)
 	_lube_icon.set_slickness(slick_norm)
 
-	_style_tick_button(dry_btn, absf(spd - 0.28) <= 0.02)
-	_style_tick_button(std_btn, absf(spd - 0.14) <= 0.02)
-	_style_tick_button(slick_btn, absf(spd - 0.06) <= 0.02)
+	_style_tick_button(dry_btn, absf(spd - 0.48) <= 0.02)
+	_style_tick_button(std_btn, absf(spd - 0.35) <= 0.02)
+	_style_tick_button(slick_btn, absf(spd - 0.16) <= 0.02)
 
 	_style_preset_button(tight_btn, preset == 0, Color("#FF6B6B"))
 	_style_preset_button(balance_btn, preset == 1, Color("#00D2D3"))

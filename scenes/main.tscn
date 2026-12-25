@@ -68,14 +68,14 @@ alignment = 1
 
 [node name="Caption" type="Label" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/RoundCard/VBox" unique_id=1551627225]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.5137255, 0.58431375, 0.654902, 1)
+theme_override_colors/font_color = Color(0.3647059, 0.25882354, 0.16470589, 1)
 theme_override_font_sizes/font_size = 11
 text = "ЭТАП 1 / 7"
 horizontal_alignment = 1
 
 [node name="RoundLabel" type="Label" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/RoundCard/VBox" unique_id=811383848]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.9607843, 0.9647059, 0.98039216, 1)
+theme_override_colors/font_color = Color(0.13725491, 0.09019608, 0.050980393, 1)
 theme_override_font_sizes/font_size = 20
 text = "Ребро I"
 horizontal_alignment = 1
@@ -91,14 +91,14 @@ alignment = 1
 
 [node name="Caption" type="Label" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/TargetCard/VBox" unique_id=955064179]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.5137255, 0.58431375, 0.654902, 1)
+theme_override_colors/font_color = Color(0.3647059, 0.25882354, 0.16470589, 1)
 theme_override_font_sizes/font_size = 11
 text = "ЦЕЛЬ УРОВНЯ"
 horizontal_alignment = 1
 
 [node name="TargetLabel" type="Label" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/TargetCard/VBox" unique_id=714400855]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.9764706, 0.7921569, 0.14117648, 1)
+theme_override_colors/font_color = Color(0.5411765, 0.3137255, 0, 1)
 theme_override_font_sizes/font_size = 22
 text = "150"
 horizontal_alignment = 1
@@ -114,14 +114,14 @@ alignment = 1
 
 [node name="Caption" type="Label" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/ScoreCard/VBox" unique_id=761052945]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.5137255, 0.58431375, 0.654902, 1)
+theme_override_colors/font_color = Color(0.3647059, 0.25882354, 0.16470589, 1)
 theme_override_font_sizes/font_size = 11
 text = "ТЕКУЩИЕ ОЧКИ"
 horizontal_alignment = 1
 
 [node name="ScoreLabel" type="Label" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/ScoreCard/VBox" unique_id=1068231959]
 layout_mode = 2
-theme_override_colors/font_color = Color(0, 0.8235294, 0.827451, 1)
+theme_override_colors/font_color = Color(0.08235294, 0.36862746, 0.3882353, 1)
 theme_override_font_sizes/font_size = 24
 text = "0"
 horizontal_alignment = 1
@@ -137,7 +137,7 @@ alignment = 1
 
 [node name="ComboBanner" type="Label" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/FormulaCard/VBox" unique_id=1873408290]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.78431374, 0.8392157, 0.8980392, 1)
+theme_override_colors/font_color = Color(0.13725491, 0.09019608, 0.050980393, 1)
 theme_override_font_sizes/font_size = 13
 text = "Сделайте поворот слоя"
 horizontal_alignment = 1
@@ -153,7 +153,7 @@ layout_mode = 2
 
 [node name="ChipsLabel" type="Label" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/FormulaCard/VBox/PillRow/ChipsPill" unique_id=105955088]
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_color = Color(1, 0.96862745, 0.9019608, 1)
 theme_override_font_sizes/font_size = 18
 text = "0"
 horizontal_alignment = 1
@@ -161,7 +161,7 @@ vertical_alignment = 1
 
 [node name="TimesLabel" type="Label" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/FormulaCard/VBox/PillRow" unique_id=728517676]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.9607843, 0.9647059, 0.98039216, 1)
+theme_override_colors/font_color = Color(0.13725491, 0.09019608, 0.050980393, 1)
 theme_override_font_sizes/font_size = 18
 text = "×"
 horizontal_alignment = 1
@@ -173,7 +173,7 @@ layout_mode = 2
 
 [node name="MultLabel" type="Label" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/FormulaCard/VBox/PillRow/MultPill" unique_id=2063468375]
 layout_mode = 2
-theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_color = Color(1, 0.96862745, 0.9019608, 1)
 theme_override_font_sizes/font_size = 18
 text = "0"
 horizontal_alignment = 1
@@ -190,14 +190,14 @@ alignment = 1
 
 [node name="Caption" type="Label" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/MovesCard/VBox" unique_id=1851397719]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.5137255, 0.58431375, 0.654902, 1)
+theme_override_colors/font_color = Color(0.3647059, 0.25882354, 0.16470589, 1)
 theme_override_font_sizes/font_size = 11
 text = "ХОДЫ"
 horizontal_alignment = 1
 
 [node name="MovesLabel" type="Label" parent="HUD/Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/MovesCard/VBox" unique_id=958108900]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.4392157, 0.6313726, 1, 1)
+theme_override_colors/font_color = Color(0.101960786, 0.32156864, 0.4627451, 1)
 theme_override_font_sizes/font_size = 22
 text = "5 / 5"
 horizontal_alignment = 1
@@ -216,115 +216,120 @@ tooltip_text = "Настройка куба (Esc)"
 focus_mode = 0
 
 [node name="LegendPanel" type="PanelContainer" parent="HUD/Root" unique_id=1444218567]
-custom_minimum_size = Vector2(278, 0)
+custom_minimum_size = Vector2(250, 0)
 layout_mode = 0
-offset_left = 18.0
-offset_top = 132.0
-offset_right = 296.0
-offset_bottom = 340.0
+offset_left = 14.0
+offset_top = 108.0
+offset_right = 264.0
+offset_bottom = 330.0
 
 [node name="Pad" type="MarginContainer" parent="HUD/Root/LegendPanel" unique_id=1431323999]
 layout_mode = 2
-theme_override_constants/margin_left = 14
-theme_override_constants/margin_top = 12
-theme_override_constants/margin_right = 14
-theme_override_constants/margin_bottom = 12
+theme_override_constants/margin_left = 10
+theme_override_constants/margin_top = 7
+theme_override_constants/margin_right = 10
+theme_override_constants/margin_bottom = 7
 
 [node name="List" type="VBoxContainer" parent="HUD/Root/LegendPanel/Pad" unique_id=885858434]
 layout_mode = 2
-theme_override_constants/separation = 7
+theme_override_constants/separation = 3
 
 [node name="Title" type="Label" parent="HUD/Root/LegendPanel/Pad/List" unique_id=1245670502]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.9764706, 0.7921569, 0.14117648, 1)
-theme_override_font_sizes/font_size = 14
+theme_override_colors/font_color = Color(0.47843137, 0.25882354, 0, 1)
+theme_override_font_sizes/font_size = 15
 text = "КОМБИНАЦИИ"
 
 [node name="FullRule" type="Label" parent="HUD/Root/LegendPanel/Pad/List" unique_id=1527574418]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.9254902, 0.9411765, 0.94509804, 1)
-theme_override_font_sizes/font_size = 13
-text = "• Полная грань (9): 150 × 8"
+theme_override_colors/font_color = Color(0.08627451, 0.047058824, 0.023529412, 1)
+theme_override_font_sizes/font_size = 14
+text = "• Полная (9): 150 × 8"
 
 [node name="CrossRule" type="Label" parent="HUD/Root/LegendPanel/Pad/List" unique_id=1481619312]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.9254902, 0.9411765, 0.94509804, 1)
-theme_override_font_sizes/font_size = 13
+theme_override_colors/font_color = Color(0.08627451, 0.047058824, 0.023529412, 1)
+theme_override_font_sizes/font_size = 14
 text = "• Двойной ряд (6): 50 × 3"
 
 [node name="LineRule" type="Label" parent="HUD/Root/LegendPanel/Pad/List" unique_id=1857957057]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.9254902, 0.9411765, 0.94509804, 1)
-theme_override_font_sizes/font_size = 13
-text = "• Линия (3 в ряд): 20 × 2"
+theme_override_colors/font_color = Color(0.08627451, 0.047058824, 0.023529412, 1)
+theme_override_font_sizes/font_size = 14
+text = "• Линия (3): 20 × 2"
 
 [node name="PairRule" type="Label" parent="HUD/Root/LegendPanel/Pad/List" unique_id=1236708521]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.4392157, 0.6313726, 1, 1)
-theme_override_font_sizes/font_size = 13
-text = "• Пара (2 рядом): 5 × 1"
+theme_override_colors/font_color = Color(0.06666667, 0.25882354, 0.4, 1)
+theme_override_font_sizes/font_size = 14
+text = "• Пара (2): 5 × 1"
 
 [node name="HintRule" type="Label" parent="HUD/Root/LegendPanel/Pad/List" unique_id=293467340]
-custom_minimum_size = Vector2(246, 0)
+custom_minimum_size = Vector2(228, 0)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.5137255, 0.58431375, 0.654902, 1)
+theme_override_colors/font_color = Color(0.2901961, 0.19607843, 0.11764706, 1)
 theme_override_font_sizes/font_size = 12
-text = "Приоритет сверху вниз; учитываются все 27 видимых клеток"
+text = "Сверху вниз • 27 видимых клеток"
 autowrap_mode = 2
 
 [node name="ExtraRule" type="Label" parent="HUD/Root/LegendPanel/Pad/List" unique_id=405179603]
 layout_mode = 2
-text = "• Доп. клетка цвета: +5 и +0.1 / +0.2 / +0.3×"
+theme_override_colors/font_color = Color(0.47843137, 0.25882354, 0, 1)
+theme_override_font_sizes/font_size = 14
+text = "• Доп. цвет: +5 и +0.1/0.2/0.3×"
 
 [node name="RingRule" type="Label" parent="HUD/Root/LegendPanel/Pad/List" unique_id=455581592]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.9254902, 0.9411765, 0.94509804, 1)
-theme_override_font_sizes/font_size = 13
-text = "• Кольцо (8 вокруг центра): 90 × 5"
+theme_override_colors/font_color = Color(0.08627451, 0.047058824, 0.023529412, 1)
+theme_override_font_sizes/font_size = 14
+text = "• Кольцо (8): 90 × 5"
 
 [node name="CrossPlusRule" type="Label" parent="HUD/Root/LegendPanel/Pad/List" unique_id=14390600]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.9254902, 0.9411765, 0.94509804, 1)
-theme_override_font_sizes/font_size = 13
-text = "• Крест (5 в форме +): 40 × 2.5"
+theme_override_colors/font_color = Color(0.08627451, 0.047058824, 0.023529412, 1)
+theme_override_font_sizes/font_size = 14
+text = "• Крест (+): 40 × 2.5"
 
 [node name="DiagRule" type="Label" parent="HUD/Root/LegendPanel/Pad/List" unique_id=1983501277]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.9254902, 0.9411765, 0.94509804, 1)
-theme_override_font_sizes/font_size = 13
-text = "• Диагональ (3 наискосок): 15 × 2"
+theme_override_colors/font_color = Color(0.08627451, 0.047058824, 0.023529412, 1)
+theme_override_font_sizes/font_size = 14
+text = "• Диагональ (3): 15 × 2"
 
 [node name="ComboLogPanel" type="PanelContainer" parent="HUD/Root" unique_id=1855167964]
-custom_minimum_size = Vector2(268, 0)
+custom_minimum_size = Vector2(252, 0)
 layout_mode = 0
 anchor_left = 1.0
 anchor_right = 1.0
-offset_left = -286.0
-offset_top = 132.0
-offset_right = -18.0
-offset_bottom = 320.0
+offset_left = -266.0
+offset_top = 108.0
+offset_right = -14.0
+offset_bottom = 260.0
 
 [node name="Pad" type="MarginContainer" parent="HUD/Root/ComboLogPanel" unique_id=15079433]
 layout_mode = 2
-theme_override_constants/margin_left = 14
-theme_override_constants/margin_top = 12
-theme_override_constants/margin_right = 14
-theme_override_constants/margin_bottom = 12
+theme_override_constants/margin_left = 10
+theme_override_constants/margin_top = 7
+theme_override_constants/margin_right = 10
+theme_override_constants/margin_bottom = 8
 
 [node name="VBox" type="VBoxContainer" parent="HUD/Root/ComboLogPanel/Pad" unique_id=1036685218]
 layout_mode = 2
-theme_override_constants/separation = 8
+theme_override_constants/separation = 5
 
 [node name="Title" type="Label" parent="HUD/Root/ComboLogPanel/Pad/VBox" unique_id=667019891]
 layout_mode = 2
-theme_override_colors/font_color = Color(0, 0.8235294, 0.827451, 1)
-theme_override_font_sizes/font_size = 14
+theme_override_colors/font_color = Color(0.0627451, 0.30980393, 0.32941177, 1)
+theme_override_font_sizes/font_size = 15
 text = "ПОСЛЕДНИЙ ХОД"
 
 [node name="ComboLogLabel" type="RichTextLabel" parent="HUD/Root/ComboLogPanel/Pad/VBox" unique_id=270311228]
-custom_minimum_size = Vector2(240, 120)
+custom_minimum_size = Vector2(232, 86)
 layout_mode = 2
 size_flags_vertical = 3
+theme_override_colors/default_color = Color(0.08627451, 0.047058824, 0.023529412, 1)
+theme_override_font_sizes/normal_font_size = 14
+theme_override_font_sizes/bold_font_size = 14
 bbcode_enabled = true
 text = "Сделайте ход"
 fit_content = true
@@ -340,13 +345,6 @@ theme_override_constants/margin_bottom = 16
 [node name="HBox" type="HBoxContainer" parent="HUD/Root/BottomBar" unique_id=514736553]
 layout_mode = 2
 alignment = 1
-
-[node name="UnfoldButton" type="Button" parent="HUD/Root/BottomBar/HBox" unique_id=1263919087]
-custom_minimum_size = Vector2(260, 40)
-layout_mode = 2
-focus_mode = 0
-theme_override_font_sizes/font_size = 15
-text = "Развернуть куб (Пробел)"
 
 [node name="ResultOverlay" type="PanelContainer" parent="HUD/Root" unique_id=362219751]
 visible = false

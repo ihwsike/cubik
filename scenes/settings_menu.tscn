@@ -16,7 +16,7 @@ layout_mode = 0
 anchor_right = 1.0
 anchor_bottom = 1.0
 mouse_filter = 0
-color = Color(0.02745098, 0.043137256, 0.0627451, 0.72156864)
+color = Color(0.08, 0.05, 0.03, 0.8)
 
 [node name="Center" type="CenterContainer" parent="." unique_id=82907977]
 layout_mode = 0
@@ -45,14 +45,14 @@ theme_override_constants/separation = 2
 
 [node name="TitleLabel" type="Label" parent="Center/Card/Pad/VBox/HeaderBox" unique_id=88009149]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.9764706, 0.7921569, 0.14117648, 1)
+theme_override_colors/font_color = Color(0.13725491, 0.09019608, 0.050980393, 1)
 theme_override_font_sizes/font_size = 22
 text = "НАСТРОЙКА КУБА"
 horizontal_alignment = 1
 
 [node name="SubtitleLabel" type="Label" parent="Center/Card/Pad/VBox/HeaderBox" unique_id=1662562258]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.5137255, 0.58431375, 0.654902, 1)
+theme_override_colors/font_color = Color(0.3647059, 0.25882354, 0.16470589, 1)
 theme_override_font_sizes/font_size = 12
 text = "Инструменты обслуживания и смазки спидкуба"
 horizontal_alignment = 1
@@ -98,20 +98,20 @@ alignment = 1
 
 [node name="LubeTitle" type="Label" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/LubeSection/Pad/LubeBox/HeaderRow/TextCol" unique_id=1710727381]
 layout_mode = 2
-theme_override_colors/font_color = Color(0, 0.8235294, 0.827451, 1)
+theme_override_colors/font_color = Color(0.08235294, 0.36862746, 0.3882353, 1)
 theme_override_font_sizes/font_size = 14
 text = "СМАЗКА (Скорость проворота)"
 
 [node name="LubeSub" type="Label" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/LubeSection/Pad/LubeBox/HeaderRow/TextCol" unique_id=2066995913]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.5137255, 0.58431375, 0.654902, 1)
+theme_override_colors/font_color = Color(0.3647059, 0.25882354, 0.16470589, 1)
 theme_override_font_sizes/font_size = 11
 text = "Силиконовая смазка для мягкости и скорости доворота"
 
 [node name="LubeValueLabel" type="Label" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/LubeSection/Pad/LubeBox/HeaderRow" unique_id=798024187]
 custom_minimum_size = Vector2(64, 0)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.9764706, 0.7921569, 0.14117648, 1)
+theme_override_colors/font_color = Color(0.5411765, 0.3137255, 0, 1)
 theme_override_font_sizes/font_size = 16
 text = "0.35 с"
 horizontal_alignment = 2
@@ -180,13 +180,13 @@ alignment = 1
 
 [node name="TensionTitle" type="Label" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/TensionSection/Pad/TensionBox/HeaderRow/TextCol" unique_id=152547370]
 layout_mode = 2
-theme_override_colors/font_color = Color(0, 0.8235294, 0.827451, 1)
+theme_override_colors/font_color = Color(0.08235294, 0.36862746, 0.3882353, 1)
 theme_override_font_sizes/font_size = 14
 text = "НАТЯЖЕНИЕ ВИНТОВ (Плавность и отскок)"
 
 [node name="TensionSub" type="Label" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/TensionSection/Pad/TensionBox/HeaderRow/TextCol" unique_id=1388091312]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.5137255, 0.58431375, 0.654902, 1)
+theme_override_colors/font_color = Color(0.3647059, 0.25882354, 0.16470589, 1)
 theme_override_font_sizes/font_size = 11
 text = "Регулировка крестовины: от жесткого стопа до упругого отскока"
 
@@ -220,7 +220,7 @@ text = "Свободный ход"
 
 [node name="TensionDescLabel" type="Label" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/TensionSection/Pad/TensionBox" unique_id=747623736]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.78431374, 0.8392157, 0.8980392, 1)
+theme_override_colors/font_color = Color(0.3647059, 0.25882354, 0.16470589, 1)
 theme_override_font_sizes/font_size = 11
 text = "Мягкий пружинистый доводчик (TRANS_BACK) • сбалансированный ход"
 horizontal_alignment = 1
@@ -245,14 +245,14 @@ layout_mode = 2
 [node name="ThresholdTitle" type="Label" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ThresholdSection/Pad/ThresholdBox/HeaderRow" unique_id=810988448]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_colors/font_color = Color(0, 0.8235294, 0.827451, 1)
+theme_override_colors/font_color = Color(0.08235294, 0.36862746, 0.3882353, 1)
 theme_override_font_sizes/font_size = 14
 text = "ПОРОГ СРАБАТЫВАНИЯ СВАЙПА (25° — 65°)"
 
 [node name="ThresholdValueLabel" type="Label" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ThresholdSection/Pad/ThresholdBox/HeaderRow" unique_id=1239996785]
 custom_minimum_size = Vector2(50, 0)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.9764706, 0.7921569, 0.14117648, 1)
+theme_override_colors/font_color = Color(0.5411765, 0.3137255, 0, 1)
 theme_override_font_sizes/font_size = 16
 text = "45°"
 horizontal_alignment = 2
@@ -289,20 +289,20 @@ theme_override_constants/separation = 2
 
 [node name="PixelTitle" type="Label" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/PixelationSection/Pad/PixelBox/HeaderRow/TextCol"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0, 0.8235294, 0.827451, 1)
+theme_override_colors/font_color = Color(0.08235294, 0.36862746, 0.3882353, 1)
 theme_override_font_sizes/font_size = 14
 text = "ПИКСЕЛИЗАЦИЯ ЭКРАНА (Выкл — 0.25×)"
 
 [node name="PixelSub" type="Label" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/PixelationSection/Pad/PixelBox/HeaderRow/TextCol"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.5137255, 0.58431375, 0.654902, 1)
+theme_override_colors/font_color = Color(0.3647059, 0.25882354, 0.16470589, 1)
 theme_override_font_sizes/font_size = 11
 text = "Слева: Выкл / HD (1.0) • Справа: крупный пиксель (0.25×)"
 
 [node name="PixelValueLabel" type="Label" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/PixelationSection/Pad/PixelBox/HeaderRow"]
 custom_minimum_size = Vector2(82, 0)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.9764706, 0.7921569, 0.14117648, 1)
+theme_override_colors/font_color = Color(0.5411765, 0.3137255, 0, 1)
 theme_override_font_sizes/font_size = 16
 text = "Выкл"
 horizontal_alignment = 2
@@ -341,20 +341,20 @@ theme_override_constants/separation = 2
 
 [node name="ShakeTitle" type="Label" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ShakeSection/Pad/ShakeBox/HeaderRow/TextCol"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0, 0.8235294, 0.827451, 1)
+theme_override_colors/font_color = Color(0.08235294, 0.36862746, 0.3882353, 1)
 theme_override_font_sizes/font_size = 14
 text = "ТРЯСКА ЭКРАНА (0% — 250%)"
 
 [node name="ShakeSub" type="Label" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ShakeSection/Pad/ShakeBox/HeaderRow/TextCol"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.5137255, 0.58431375, 0.654902, 1)
+theme_override_colors/font_color = Color(0.3647059, 0.25882354, 0.16470589, 1)
 theme_override_font_sizes/font_size = 11
 text = "Отклик при щелчке слоя, сильных комбо, Молнии и победе"
 
 [node name="ShakeValueLabel" type="Label" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ShakeSection/Pad/ShakeBox/HeaderRow"]
 custom_minimum_size = Vector2(82, 0)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.9764706, 0.7921569, 0.14117648, 1)
+theme_override_colors/font_color = Color(0.5411765, 0.3137255, 0, 1)
 theme_override_font_sizes/font_size = 16
 text = "150%"
 horizontal_alignment = 2
@@ -367,6 +367,84 @@ min_value = 0.0
 max_value = 2.5
 step = 0.05
 value = 1.5
+
+[node name="VignetteSection" type="PanelContainer" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox"]
+layout_mode = 2
+
+[node name="Pad" type="MarginContainer" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/VignetteSection"]
+layout_mode = 2
+theme_override_constants/margin_left = 14
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 14
+theme_override_constants/margin_bottom = 10
+
+[node name="VignetteRow" type="HBoxContainer" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/VignetteSection/Pad"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="TextCol" type="VBoxContainer" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/VignetteSection/Pad/VignetteRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 2
+
+[node name="VignetteTitle" type="Label" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/VignetteSection/Pad/VignetteRow/TextCol"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.08235294, 0.36862746, 0.3882353, 1)
+theme_override_font_sizes/font_size = 14
+text = "ВИНЬЕТКА И ПЛЁНКА"
+
+[node name="VignetteSub" type="Label" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/VignetteSection/Pad/VignetteRow/TextCol"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.3647059, 0.25882354, 0.16470589, 1)
+theme_override_font_sizes/font_size = 11
+text = "Мягкое затемнение краёв и лёгкая зернистость киноплёнки"
+
+[node name="VignetteToggleBtn" type="Button" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/VignetteSection/Pad/VignetteRow"]
+custom_minimum_size = Vector2(108, 36)
+layout_mode = 2
+size_flags_vertical = 4
+focus_mode = 0
+theme_override_font_sizes/font_size = 13
+text = "Вкл"
+
+[node name="DevModeSection" type="PanelContainer" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox"]
+layout_mode = 2
+
+[node name="Pad" type="MarginContainer" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/DevModeSection"]
+layout_mode = 2
+theme_override_constants/margin_left = 14
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 14
+theme_override_constants/margin_bottom = 10
+
+[node name="DevRow" type="HBoxContainer" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/DevModeSection/Pad"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="TextCol" type="VBoxContainer" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/DevModeSection/Pad/DevRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 2
+
+[node name="DevTitle" type="Label" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/DevModeSection/Pad/DevRow/TextCol"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.5411765, 0.3137255, 0, 1)
+theme_override_font_sizes/font_size = 14
+text = "РЕЖИМ РАЗРАБОТЧИКА"
+
+[node name="DevSub" type="Label" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/DevModeSection/Pad/DevRow/TextCol"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.3647059, 0.25882354, 0.16470589, 1)
+theme_override_font_sizes/font_size = 11
+text = "Бесплатный каталог наклеек, инструментов, деталей и читы для тестов"
+
+[node name="DevToggleBtn" type="Button" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/DevModeSection/Pad/DevRow"]
+custom_minimum_size = Vector2(108, 36)
+layout_mode = 2
+size_flags_vertical = 4
+focus_mode = 0
+theme_override_font_sizes/font_size = 13
+text = "Выкл"
 
 [node name="FooterRow" type="HBoxContainer" parent="Center/Card/Pad/VBox" unique_id=897299247]
 layout_mode = 2

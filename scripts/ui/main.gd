@@ -25,6 +25,7 @@ var target_score := 150
 var moves_left := RunManager.MAX_MOVES
 var _selected_case_slot := -1
 var _is_busy := false
+var _is_scoring_cascade := false
 var _is_processing_queue := false
 var _command_queue: Array[Dictionary] = []
 var _run_epoch := 0
@@ -33,10 +34,16 @@ var _rng := RandomNumberGenerator.new()
 var _pixelation_rect: ColorRect
 var _pixelation_mat: ShaderMaterial
 var _mat_shader_mat: ShaderMaterial
+var _film_overlay_rect: ColorRect
+var _film_shader_mat: ShaderMaterial
+var _glove_cursor: GloveCursor
 var _shake_amp := 0.0
 var _shake_decay := 12.0
 var _shake_time := 0.0
 var _pending_workshop_color := 0
+var _active_tool_slot := -1
+var _workshop_opened_from_shop := false
+var _free_workshop_pick := false
 
 
 func _ready() -> void:
@@ -45,6 +52,8 @@ func _ready() -> void:
 	_center_cube_stage()
 	get_viewport().size_changed.connect(_center_cube_stage)
 	_setup_pixelation_layer()
+	_setup_film_overlay()
+	_setup_glove_cursor()
 
 	cube_view.layer_move_requested.connect(_on_layer_move_requested)
 	cube_view.cube_roll_requested.connect(_on_cube_roll_requested)
@@ -54,9 +63,8 @@ func _ready() -> void:
 	cube_view.sticker_place_requested.connect(_on_sticker_place_requested)
 	cube_view.sticker_aim_cancelled.connect(_on_sticker_aim_cancelled)
 	cube_view.sticker_aim_hovered.connect(_on_sticker_aim_hovered)
-	cube_view.sticker_sell_cell_requested.connect(_on_cube_sticker_sell_cell_requested)
-	cube_view.sticker_sell_cancelled.connect(_on_cube_sticker_sell_cancelled)
 	cube_view.workshop_cell_requested.connect(_on_workshop_cell_requested)
+	cube_view.tweezers_swap_requested.connect(_on_tweezers_swap_requested)
 	cube_view.workshop_pick_cancelled.connect(_on_workshop_pick_cancelled)
 	cube_view.cell_hover_info_changed.connect(hud.show_cell_tooltip)
 	cube_view.shake_requested.connect(trigger_screen_shake)
@@ -72,17 +80,21 @@ func _ready() -> void:
 	hud.settings_closed.connect(_on_settings_closed)
 	hud.test_click_requested.connect(_on_test_click_requested)
 	hud.sticker_slot_clicked.connect(_on_sticker_slot_clicked)
+	hud.tool_slot_clicked.connect(_on_tool_slot_clicked)
 	hud.shop_buy_requested.connect(_on_shop_buy_requested)
 	hud.pigment_buy_requested.connect(_on_pigment_buy_requested)
 	hud.polish_buy_requested.connect(_on_polish_buy_requested)
 	hud.workshop_pick_requested.connect(_on_workshop_pick_requested)
 	hud.workshop_cancel_requested.connect(_on_workshop_cancel_button_pressed)
+	hud.shop_tool_buy_requested.connect(_on_shop_tool_buy_requested)
 	hud.sell_case_sticker_requested.connect(_on_sell_case_sticker_requested)
-	hud.sell_cube_sticker_requested.connect(_on_sell_cube_sticker_requested)
-	hud.sell_from_cube_mode_requested.connect(_on_sell_from_cube_mode_requested)
 	hud.shop_reroll_requested.connect(_on_shop_reroll_requested)
 	hud.shop_continue_requested.connect(_on_shop_continue_requested)
 	hud.color_tile_hovered.connect(_on_color_tile_hovered)
+	hud.dev_give_sticker_requested.connect(_on_dev_give_sticker_requested)
+	hud.dev_give_tool_requested.connect(_on_dev_give_tool_requested)
+	hud.dev_pick_workshop_requested.connect(_on_dev_pick_workshop_requested)
+	hud.dev_cheat_action_requested.connect(_on_dev_cheat_action_requested)
 
 	var sm := _get_settings_manager()
 	if sm != null:
@@ -93,11 +105,29 @@ func _ready() -> void:
 	_start_level(ScrambleMode.FULL_RESET)
 
 
+func _input(event: InputEvent) -> void:
+	if not _is_scoring_cascade:
+		return
+	var want_skip := false
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			want_skip = true
+	elif event is InputEventKey and not event.echo:
+		var ke := event as InputEventKey
+		if ke.pressed and ke.keycode == Key.KEY_SPACE:
+			want_skip = true
+	if want_skip:
+		cube_view.request_score_wave_skip()
+		hud.skip_score_roll_animation()
+		get_viewport().set_input_as_handled()
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and not event.echo:
 		var key_ev := event as InputEventKey
 		if key_ev.keycode == Key.KEY_ESCAPE and key_ev.pressed:
-			if cube_view.is_sticker_aim_active() or cube_view.is_cube_sell_mode() or cube_view.is_workshop_pick_mode() or hud.is_shop_open():
+			if cube_view.is_sticker_aim_active() or cube_view.is_workshop_pick_mode() or hud.is_shop_open():
 				return
 			if hud.is_settings_open():
 				hud.close_settings()
@@ -106,10 +136,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 
-		if hud.is_settings_open() or hud.is_shop_open() or hud.is_result_open() or cube_view.is_sticker_aim_active() or cube_view.is_cube_sell_mode() or cube_view.is_workshop_pick_mode():
+		if hud.is_settings_open() or hud.is_shop_open() or hud.is_result_open() or cube_view.is_sticker_aim_active() or cube_view.is_workshop_pick_mode():
 			return
 
 		if key_ev.keycode == Key.KEY_R and key_ev.pressed:
+			if not _is_scramble_blocked() and run_manager.can_scramble():
+				hud.pulse_scramble_pad()
 			_on_scramble_requested()
 			get_viewport().set_input_as_handled()
 			return
@@ -118,8 +150,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			if key_ev.pressed:
 				if not cube_view.is_unfolded() and not _is_busy:
 					_space_held_unfold = true
+					hud.set_unfold_pad_key_pressed(true)
 					_set_unfolded(true)
 			else:
+				hud.set_unfold_pad_key_pressed(false)
 				if _space_held_unfold:
 					_space_held_unfold = false
 					_set_unfolded(false)
@@ -134,19 +168,26 @@ func _center_cube_stage() -> void:
 		felt_background.size = vp
 		if _mat_shader_mat != null:
 			_mat_shader_mat.set_shader_parameter("view_size", vp)
+	if _film_shader_mat != null:
+		_film_shader_mat.set_shader_parameter("view_size", vp)
 
 
 func _start_level(scramble_mode: int) -> void:
 	_run_epoch += 1
 	_command_queue.clear()
 	_is_processing_queue = false
+	_is_scoring_cascade = false
+	cube_view.cancel_score_wave()
+	hud.stop_score_animations()
 	score = 0
 	moves_left = run_manager.get_level_max_moves()
 	_is_busy = false
 	_space_held_unfold = false
+	hud.set_unfold_pad_key_pressed(false)
 	_clear_sticker_aim()
 	hud.show_cell_tooltip("", Vector2.ZERO)
 	cube_view.set_queued_count(0)
+	run_manager.reset_final_boss_phase()
 
 	match scramble_mode:
 		ScrambleMode.FULL_RESET:
@@ -185,6 +226,7 @@ func _start_level(scramble_mode: int) -> void:
 	hud.clear_turn_result()
 	hud.update_run_stats(run_manager, score, target_score, moves_left, run_manager.get_level_max_moves(), cube)
 	hud.update_sticker_case(run_manager.sticker_case, _selected_case_slot)
+	hud.update_tool_slots(run_manager.tool_slots, _active_tool_slot)
 	hud.update_cube_composition(cube, run_manager)
 	_refresh_scramble_ui()
 	if scramble_mode == ScrambleMode.LIGHT_PRESERVE:
@@ -282,6 +324,7 @@ func _execute_layer_move(is_slice: bool, target_id: int, clockwise: bool, epoch:
 
 	var eval := Scorer.evaluate(cube, run_manager)
 	var gained: int = eval["total_score"]
+	var score_before_turn := score
 	score += gained
 	run_manager.record_turn_score(gained)
 
@@ -292,15 +335,27 @@ func _execute_layer_move(is_slice: bool, target_id: int, clockwise: bool, epoch:
 		cube_view.set_blind_spot_revealed(true)
 	trigger_screen_shake(2.5, 15.0)
 
+	_is_scoring_cascade = true
+	hud.set_score_roll_skip(false)
 	var fast_score_wave := (not _command_queue.is_empty()) and (score < target_score) and (moves_left > 0)
 	await cube_view.play_score_wave(eval, fast_score_wave)
 	if epoch != _run_epoch:
+		_is_scoring_cascade = false
 		return
+
+	hud.show_turn_result(eval, false)
+	if gained > 0:
+		await hud.animate_score_roll(score_before_turn, score, target_score)
+		if epoch != _run_epoch:
+			_is_scoring_cascade = false
+			return
+	_is_scoring_cascade = false
 
 	var discharge_info := StickerManager.tick_turn_end(cube, run_manager)
 	if run_manager.get_blind_spot_face() >= 0 and score < target_score and moves_left > 0:
 		cube_view.set_blind_spot_revealed(false)
 	cube_view.sync_from_cube(cube, run_manager)
+	cube_view.play_bomb_ticks(discharge_info.get("decremented", []))
 	var discharges: Array = discharge_info.get("discharges", [])
 	var explosions: Array = discharge_info.get("explosions", [])
 	var suppressed: Array = discharge_info.get("suppressed", [])
@@ -350,25 +405,56 @@ func _execute_layer_move(is_slice: bool, target_id: int, clockwise: bool, epoch:
 		], false)
 		_refresh_scramble_ui()
 
+	# Stage 7 Final Boss ("Великий Скрамбл") phase transitions at 33% and 66% target score.
+	if score < target_score and run_manager.is_main_run_final_boss():
+		var ph_tr := run_manager.update_final_boss_phase(score, target_score)
+		if bool(ph_tr.get("changed", false)):
+			var from_ph := int(ph_tr.get("from_phase", 1))
+			var to_ph := int(ph_tr.get("to_phase", 2))
+			if from_ph == 1:
+				cube.clear_jammed_cells()
+			cube_view.set_monochrome_mode(run_manager.is_monochrome_active())
+			cube_view.set_blind_spot(run_manager.get_blind_spot_face(), false)
+			cube_view.sync_from_cube(cube, run_manager)
+			cube_view.play_boss_phase_transition(to_ph)
+			hud.show_boss_phase_transition(to_ph, run_manager, cube)
+			hud.show_status_notice("👑 %s" % run_manager.get_final_boss_phase_label(to_ph), true)
+
 	hud.update_run_stats(run_manager, score, target_score, moves_left, run_manager.get_level_max_moves(), cube)
 	hud.update_cube_composition(cube, run_manager)
-	hud.show_turn_result(eval)
 
 	if score >= target_score:
-		cube_view.set_controls_enabled(false)
-		if run_manager.is_boss_level() or run_manager.is_main_run_final_boss():
-			trigger_screen_shake(15.0, 7.5)
-		else:
-			trigger_screen_shake(11.5, 9.0)
-		var reward_info := run_manager.award_level_clear_rewards(moves_left)
-		hud.update_run_stats(run_manager, score, target_score, moves_left, run_manager.get_level_max_moves(), cube)
-		if run_manager.is_main_run_final_boss():
-			hud.show_victory_overlay(run_manager, score, target_score, moves_left, reward_info)
-		else:
-			hud.show_level_clear_overlay(run_manager, score, target_score, moves_left, reward_info)
+		await _handle_level_won(epoch, 0.40)
 	elif moves_left <= 0:
 		cube_view.set_controls_enabled(false)
 		hud.show_defeat_overlay(run_manager, score, target_score)
+
+
+func _handle_level_won(epoch: int, delay_sec: float = 0.40) -> void:
+	cube_view.set_controls_enabled(false)
+	if run_manager.is_main_run_final_boss():
+		cube_view.set_monochrome_mode(false)
+		cube_view.set_blind_spot(-1, true)
+		cube_view.sync_from_cube(cube, run_manager)
+	var coins_before := run_manager.coins
+	var reward_info := run_manager.award_level_clear_rewards(moves_left)
+	reward_info["coins_before"] = coins_before
+	reward_info["coins_after"] = run_manager.coins
+	reward_info["moves_left"] = moves_left
+	hud.update_run_stats(run_manager, score, target_score, moves_left, run_manager.get_level_max_moves(), cube)
+	hud.set_displayed_coins(coins_before)
+	if delay_sec > 0.0:
+		await get_tree().create_timer(delay_sec).timeout
+		if epoch != _run_epoch:
+			return
+	if run_manager.is_boss_level() or run_manager.is_main_run_final_boss():
+		trigger_screen_shake(15.0, 7.5)
+	else:
+		trigger_screen_shake(11.5, 9.0)
+	if run_manager.is_main_run_final_boss():
+		hud.show_victory_overlay(run_manager, score, target_score, moves_left, reward_info)
+	else:
+		hud.show_level_clear_overlay(run_manager, score, target_score, moves_left, reward_info)
 
 
 func _execute_cube_roll(axis: int, clockwise: bool, epoch: int) -> void:
@@ -469,11 +555,14 @@ func _on_sticker_place_requested(face: int, cell_index: int) -> void:
 
 func _clear_sticker_aim() -> void:
 	_selected_case_slot = -1
+	_active_tool_slot = -1
+	_workshop_opened_from_shop = false
+	_free_workshop_pick = false
 	cube_view.set_sticker_aim_mode(false)
-	cube_view.set_cube_sell_mode(false)
 	cube_view.set_workshop_pick_mode(false)
 	if is_inside_tree():
 		hud.update_sticker_case(run_manager.sticker_case, _selected_case_slot)
+		hud.update_tool_slots(run_manager.tool_slots, _active_tool_slot)
 		_refresh_scramble_ui()
 
 
@@ -511,6 +600,7 @@ func _is_scramble_blocked() -> bool:
 		or hud.is_settings_open()
 		or hud.is_result_open()
 		or cube_view.is_sticker_aim_active()
+		or cube_view.is_workshop_pick_mode()
 		or run_manager.is_scramble_disabled_by_boss()
 	)
 
@@ -518,6 +608,10 @@ func _is_scramble_blocked() -> bool:
 func _refresh_scramble_ui() -> void:
 	if is_inside_tree():
 		hud.update_scramble_button(run_manager, _is_scramble_blocked())
+		var pad_locked := _is_busy or hud.is_shop_open() or hud.is_settings_open() or hud.is_result_open()
+		hud.set_unfold_pad_disabled(pad_locked)
+		var tool_locked := _is_busy or hud.is_settings_open() or hud.is_result_open()
+		hud.update_tool_slots(run_manager.tool_slots, _active_tool_slot, tool_locked)
 
 
 func _on_scramble_requested() -> void:
@@ -591,12 +685,69 @@ func _on_polish_buy_requested(face_color_id: int) -> void:
 	_finish_shop_purchase(msg)
 
 
+func _on_shop_scraper_buy_requested() -> void:
+	_on_shop_tool_buy_requested(RunManager.WORKSHOP_SCRAPER)
+
+
+func _on_shop_tool_buy_requested(tool_id: String) -> void:
+	if hud.is_workshop_purchased(tool_id) or not run_manager.buy_tool_to_slot(tool_id):
+		return
+	hud.mark_workshop_purchased(tool_id)
+	hud.update_tool_slots(run_manager.tool_slots, _active_tool_slot)
+	var msg := ""
+	if tool_id == RunManager.WORKSHOP_TWEEZERS:
+		msg = "🧲 Магнитный пинцет добавлен в слот инструментов (%d/%d)!" % [
+			run_manager.tool_slots.size(),
+			RunManager.MAX_TOOL_SLOTS,
+		]
+	else:
+		msg = "🔧 Скребок добавлен в слот инструментов (%d/%d)!" % [
+			run_manager.tool_slots.size(),
+			RunManager.MAX_TOOL_SLOTS,
+		]
+	_finish_shop_purchase(msg)
+
+
+func _on_tool_slot_clicked(slot_index: int) -> void:
+	if _is_busy or hud.is_settings_open() or hud.is_result_open():
+		return
+	if slot_index < 0 or slot_index >= run_manager.tool_slots.size():
+		return
+	if _active_tool_slot == slot_index:
+		_on_workshop_pick_cancelled()
+		return
+
+	var tool_item: Dictionary = run_manager.tool_slots[slot_index]
+	var tool_id := String(tool_item.get("id", RunManager.WORKSHOP_SCRAPER))
+	var from_shop := hud.is_shop_open()
+	_clear_sticker_aim()
+	if cube_view.is_unfolded():
+		_space_held_unfold = false
+		_set_unfolded(false)
+
+	_active_tool_slot = slot_index
+	_workshop_opened_from_shop = from_shop
+	var prompt := ""
+	if tool_id == RunManager.WORKSHOP_TWEEZERS:
+		prompt = "🧲 Магнитный пинцет: выберите 2 соседние клетки на одной грани (ПКМ/Esc — отмена)"
+	else:
+		prompt = "🔧 Скребок: ПКМ/WASD — крутить • ЛКМ по клетке куба"
+	if from_shop:
+		hud.set_shop_hidden_for_workshop_pick(true, prompt)
+	else:
+		hud.show_status_notice(prompt, false)
+	cube_view.set_workshop_pick_mode(true, tool_id, 0)
+	_refresh_scramble_ui()
+
+
 func _on_workshop_pick_requested(tool_id: String, color_id: int) -> void:
 	if hud.is_workshop_purchased(tool_id) or not run_manager.can_buy_workshop_item(tool_id, cube):
 		return
 	if cube_view.is_unfolded():
 		_space_held_unfold = false
 		_set_unfolded(false)
+	_active_tool_slot = -1
+	_workshop_opened_from_shop = true
 	_pending_workshop_color = color_id
 	var c_name := RunManager.get_color_display_name(color_id)
 	var prompt := ""
@@ -606,51 +757,135 @@ func _on_workshop_pick_requested(tool_id: String, color_id: int) -> void:
 		RunManager.WORKSHOP_CORNER:
 			prompt = "🧱 Уголок 3×1 (%s): ПКМ/WASD — крутить • ЛКМ по углу" % c_name
 		_:
-			prompt = "🔧 Скребок: ПКМ/WASD — крутить • ЛКМ по наклейке → в Кейс"
+			prompt = "🔧 Скребок: ПКМ/WASD — крутить • ЛКМ по клетке"
 	hud.set_shop_hidden_for_workshop_pick(true, prompt)
 	cube_view.set_workshop_pick_mode(true, tool_id, color_id)
 
 
 func _on_workshop_cell_requested(tool_id: String, face: int, cell_index: int) -> void:
+	var used_slot := _active_tool_slot
+	var was_shop := _workshop_opened_from_shop
+	var was_free := _free_workshop_pick
+	_active_tool_slot = -1
+	_workshop_opened_from_shop = false
+	_free_workshop_pick = false
 	cube_view.set_workshop_pick_mode(false)
-	hud.set_shop_hidden_for_workshop_pick(false)
+	if was_shop:
+		hud.set_shop_hidden_for_workshop_pick(false)
+
 	var msg := ""
 	match tool_id:
 		RunManager.WORKSHOP_PLATE:
-			if not run_manager.apply_workshop_plate(cube, face, cell_index, _pending_workshop_color):
-				hud.refresh_shop(run_manager, "Не удалось применить пластину.", cube)
+			var ok_plate := (
+				cube.paint_cell(face, cell_index, _pending_workshop_color) if was_free
+				else run_manager.apply_workshop_plate(cube, face, cell_index, _pending_workshop_color)
+			)
+			if not ok_plate:
+				if was_shop:
+					hud.refresh_shop(run_manager, "Не удалось применить пластину.", cube)
+				else:
+					cube_view.set_controls_enabled(true)
 				return
 			msg = "🎨 Пластина: клетка перекрашена в «%s»!" % RunManager.get_color_display_name(_pending_workshop_color)
+			if not was_free:
+				hud.mark_workshop_purchased(tool_id)
 		RunManager.WORKSHOP_CORNER:
-			var painted := run_manager.apply_workshop_corner(cube, face, cell_index, _pending_workshop_color)
+			var painted := (
+				cube.paint_corner_cubie(face, cell_index, _pending_workshop_color) if was_free
+				else run_manager.apply_workshop_corner(cube, face, cell_index, _pending_workshop_color)
+			)
 			if painted.is_empty():
-				hud.refresh_shop(run_manager, "Выберите угловую клетку куба.", cube)
+				if was_shop:
+					hud.refresh_shop(run_manager, "Выберите угловую клетку куба.", cube)
+				else:
+					cube_view.set_controls_enabled(true)
 				return
 			msg = "🧱 Уголок 3×1 покрашен в «%s»!" % RunManager.get_color_display_name(_pending_workshop_color)
+			if not was_free:
+				hud.mark_workshop_purchased(tool_id)
 		RunManager.WORKSHOP_SCRAPER:
-			var res := run_manager.apply_workshop_scraper(cube, face, cell_index)
+			var res := run_manager.use_scraper_tool(used_slot, cube, face, cell_index)
 			if not bool(res.get("applied", false)):
-				hud.refresh_shop(run_manager, "Не удалось снять наклейку.", cube)
+				if was_shop:
+					hud.refresh_shop(run_manager, "Не удалось применить Скребок.", cube)
+				else:
+					cube_view.set_controls_enabled(true)
+					hud.show_status_notice("Не удалось применить Скребок.", true)
+				hud.update_tool_slots(run_manager.tool_slots, -1)
 				return
-			msg = "🔧 Скребок: «%s» возвращена в Кейс!" % String(res.get("name", "Наклейка"))
+			if String(res.get("mode", "")) == "sell_sticker":
+				msg = "🔧 Скребок продал «%s» (+%d мон.)" % [String(res.get("name", "Наклейка")), int(res.get("coins", 0))]
+				var bonus_scr := int(res.get("bonus_scrambles", 0))
+				if bonus_scr > 0:
+					msg += " и +%d «Перемешать»!" % bonus_scr
+			else:
+				msg = "🔧 Скребок стёр цвет клетки в пустой чёрный квадрат!"
 		_:
 			return
+
 	cube_view.sync_from_cube(cube, run_manager)
-	hud.mark_workshop_purchased(tool_id)
-	_finish_shop_purchase(msg)
+	hud.update_tool_slots(run_manager.tool_slots, -1)
+	_refresh_scramble_ui()
+	if was_shop:
+		_finish_shop_purchase(msg)
+	else:
+		cube_view.set_controls_enabled(true)
+		cube_view.play_click_sound()
+		hud.update_run_stats(run_manager, score, target_score, moves_left, run_manager.get_level_max_moves(), cube)
+		hud.update_cube_composition(cube, run_manager)
+		hud.show_status_notice(msg, false)
+
+
+func _on_tweezers_swap_requested(face: int, idx_a: int, idx_b: int) -> void:
+	var used_slot := _active_tool_slot
+	var was_shop := _workshop_opened_from_shop
+	_active_tool_slot = -1
+	_workshop_opened_from_shop = false
+	cube_view.set_workshop_pick_mode(false)
+	if was_shop:
+		hud.set_shop_hidden_for_workshop_pick(false)
+
+	var res := run_manager.use_tweezers_tool(used_slot, cube, face, idx_a, face, idx_b)
+	if not bool(res.get("applied", false)):
+		if was_shop:
+			hud.refresh_shop(run_manager, "Не удалось применить Магнитный пинцет.", cube)
+		else:
+			cube_view.set_controls_enabled(true)
+			hud.show_status_notice("Не удалось применить Магнитный пинцет.", true)
+		hud.update_tool_slots(run_manager.tool_slots, -1)
+		_refresh_scramble_ui()
+		return
+
+	var msg := "🧲 Магнитный пинцет: соседние клетки поменялись местами без траты хода!"
+	cube_view.play_tweezers_swap(cube, face, idx_a, idx_b, run_manager)
+	hud.update_tool_slots(run_manager.tool_slots, -1)
+	_refresh_scramble_ui()
+	if was_shop:
+		_finish_shop_purchase(msg)
+	else:
+		cube_view.set_controls_enabled(true)
+		hud.update_run_stats(run_manager, score, target_score, moves_left, run_manager.get_level_max_moves(), cube)
+		hud.update_cube_composition(cube, run_manager)
+		hud.show_status_notice(msg, false)
 
 
 func _on_workshop_pick_cancelled() -> void:
+	var was_shop := _workshop_opened_from_shop
+	_active_tool_slot = -1
+	_workshop_opened_from_shop = false
+	_free_workshop_pick = false
 	cube_view.set_workshop_pick_mode(false)
-	hud.set_shop_hidden_for_workshop_pick(false)
-	hud.refresh_shop(run_manager, "Выбор детали отменён (монеты сохранены).", cube)
+	_refresh_scramble_ui()
+	if was_shop:
+		hud.set_shop_hidden_for_workshop_pick(false)
+		hud.refresh_shop(run_manager, "Действие отменено.", cube)
+	else:
+		cube_view.set_controls_enabled(true)
+		hud.show_status_notice("Применение инструмента отменено", false)
 
 
 func _on_workshop_cancel_button_pressed() -> void:
-	if cube_view.is_cube_sell_mode():
-		_on_cube_sticker_sell_cancelled()
-	else:
-		_on_workshop_pick_cancelled()
+	_on_workshop_pick_cancelled()
 
 
 func _finish_shop_purchase(notice: String) -> void:
@@ -658,6 +893,7 @@ func _finish_shop_purchase(notice: String) -> void:
 	hud.refresh_shop(run_manager, notice, cube)
 	hud.update_run_stats(run_manager, score, target_score, moves_left, run_manager.get_level_max_moves(), cube)
 	hud.update_sticker_case(run_manager.sticker_case, _selected_case_slot)
+	hud.update_tool_slots(run_manager.tool_slots, _active_tool_slot)
 	hud.update_cube_composition(cube, run_manager)
 
 
@@ -665,47 +901,27 @@ func _on_sell_case_sticker_requested(slot_index: int) -> void:
 	var res := run_manager.sell_sticker_from_case(slot_index)
 	if not bool(res.get("sold", false)):
 		return
+	if _selected_case_slot == slot_index:
+		_selected_case_slot = -1
+		cube_view.set_sticker_aim_mode(false)
+	elif _selected_case_slot > slot_index:
+		_selected_case_slot -= 1
 	_apply_sell_ui_refresh(res)
-
-
-func _on_sell_cube_sticker_requested(face: int, cell_index: int) -> void:
-	var res := run_manager.sell_sticker_from_cube(cube, face, cell_index)
-	if not bool(res.get("sold", false)):
-		return
-	cube_view.sync_from_cube(cube, run_manager)
-	_apply_sell_ui_refresh(res)
-
-
-func _on_sell_from_cube_mode_requested() -> void:
-	if cube_view.is_unfolded():
-		_space_held_unfold = false
-		_set_unfolded(false)
-	hud.set_shop_hidden_for_cube_pick(true)
-	cube_view.set_cube_sell_mode(true)
-
-
-func _on_cube_sticker_sell_cell_requested(face: int, cell_index: int) -> void:
-	cube_view.set_cube_sell_mode(false)
-	hud.set_shop_hidden_for_cube_pick(false)
-	_on_sell_cube_sticker_requested(face, cell_index)
-
-
-func _on_cube_sticker_sell_cancelled() -> void:
-	cube_view.set_cube_sell_mode(false)
-	hud.set_shop_hidden_for_cube_pick(false)
-	hud.refresh_shop(run_manager, "Продажа кликом по кубу отменена.", cube)
 
 
 func _apply_sell_ui_refresh(res: Dictionary) -> void:
-	var msg := "Продано «%s» (+%d мон.)" % [String(res.get("name", "Наклейка")), int(res.get("coins", 0))]
+	var msg := "💰 Продано «%s» (+%d мон.)" % [String(res.get("name", "Наклейка")), int(res.get("coins", 0))]
 	var bonus_scr := int(res.get("bonus_scrambles", 0))
 	if bonus_scr > 0:
 		msg += " и +%d «Перемешать» (%d/%d)!" % [bonus_scr, run_manager.current_scrambles, run_manager.max_scrambles]
 	cube_view.play_click_sound()
-	hud.refresh_shop(run_manager, msg, cube)
 	hud.update_run_stats(run_manager, score, target_score, moves_left, run_manager.get_level_max_moves(), cube)
 	hud.update_sticker_case(run_manager.sticker_case, _selected_case_slot)
 	_refresh_scramble_ui()
+	if hud.is_shop_open():
+		hud.refresh_shop(run_manager, msg, cube)
+	else:
+		hud.show_status_notice(msg, false)
 
 
 func _on_shop_continue_requested() -> void:
@@ -737,6 +953,110 @@ func _on_settings_closed() -> void:
 
 func _on_test_click_requested() -> void:
 	cube_view.play_click_sound()
+
+
+func _on_dev_give_sticker_requested(sticker_id: String) -> void:
+	var item := StickerManager.make_sticker_item(sticker_id)
+	if item.is_empty():
+		return
+	if not run_manager.add_sticker_to_case(item):
+		hud.show_dev_feedback("Кейс полон (%d/%d)!" % [run_manager.sticker_case.size(), RunManager.MAX_STICKER_CASE_SLOTS], true)
+		return
+	var s_name := String(item.get("name", "Наклейка"))
+	hud.update_sticker_case(run_manager.sticker_case, _selected_case_slot)
+	if hud.is_shop_open():
+		hud.refresh_shop(run_manager, "Выдано (Dev): «%s»" % s_name, cube)
+	else:
+		hud.show_status_notice("Выдано: «%s» в Кейс!" % s_name, false)
+	hud.show_dev_feedback("Выдано: «%s»" % s_name, false)
+	cube_view.play_click_sound()
+
+
+func _on_dev_give_tool_requested(tool_id: String) -> void:
+	var cost := run_manager.get_workshop_item_cost(tool_id)
+	var tool_name := "Магнитный пинцет" if tool_id == RunManager.WORKSHOP_TWEEZERS else "Скребок"
+	var item := {
+		"id": tool_id,
+		"name": tool_name,
+		"cost": cost,
+	}
+	if not run_manager.add_tool_to_slots(item):
+		hud.show_dev_feedback("Слоты инструментов заняты (%d/%d)!" % [run_manager.tool_slots.size(), RunManager.MAX_TOOL_SLOTS], true)
+		return
+	hud.update_tool_slots(run_manager.tool_slots, _active_tool_slot)
+	if hud.is_shop_open():
+		hud.refresh_shop(run_manager, "Выдано (Dev): «%s»" % tool_name, cube)
+	else:
+		hud.show_status_notice("Выдано: «%s» в слот инструментов!" % tool_name, false)
+	hud.show_dev_feedback("Выдано: «%s»" % tool_name, false)
+	cube_view.play_click_sound()
+
+
+func _on_dev_pick_workshop_requested(tool_id: String, color_id: int) -> void:
+	if hud.is_result_open():
+		hud.show_dev_feedback("Сначала закройте экран итога уровня!", true)
+		return
+	if cube_view.is_unfolded():
+		_space_held_unfold = false
+		_set_unfolded(false)
+	_active_tool_slot = -1
+	_workshop_opened_from_shop = hud.is_shop_open()
+	_free_workshop_pick = true
+	_pending_workshop_color = color_id
+	var c_name := RunManager.get_color_display_name(color_id)
+	var prompt := ""
+	if tool_id == RunManager.WORKSHOP_CORNER:
+		prompt = "🧱 [Dev] Уголок 3×1 (%s): кликните по углу куба (Esc — отмена)" % c_name
+	else:
+		prompt = "🎨 [Dev] Пластина (%s): кликните по клетке куба (Esc — отмена)" % c_name
+	if _workshop_opened_from_shop:
+		hud.set_shop_hidden_for_workshop_pick(true, prompt)
+	else:
+		hud.show_status_notice(prompt, false)
+	cube_view.set_workshop_pick_mode(true, tool_id, color_id)
+
+
+func _on_dev_cheat_action_requested(action_id: String) -> void:
+	match action_id:
+		"coins_10":
+			run_manager.coins += 10
+			hud.update_run_stats(run_manager, score, target_score, moves_left, run_manager.get_level_max_moves(), cube)
+			if hud.is_shop_open():
+				hud.refresh_shop(run_manager, "Выдано (Dev): +10 монет", cube)
+			hud.show_dev_feedback("Выдано: +10 монет (всего %d)" % run_manager.coins, false)
+			cube_view.play_click_sound()
+		"pigments_up":
+			for cid in RunManager.COLOR_ORDER:
+				run_manager.upgrade_color(cid)
+			hud.update_cube_composition(cube, run_manager)
+			if hud.is_shop_open():
+				hud.refresh_shop(run_manager, "Выдано (Dev): +1 ур. всем Пигментам", cube)
+			hud.show_dev_feedback("Выдано: +1 ур. всем Пигментам!", false)
+			cube_view.play_click_sound()
+		"polish_up":
+			for cid in RunManager.COLOR_ORDER:
+				run_manager.upgrade_face(cid)
+			hud.update_cube_composition(cube, run_manager)
+			if hud.is_shop_open():
+				hud.refresh_shop(run_manager, "Выдано (Dev): +1 ур. всем Полиролям", cube)
+			hud.show_dev_feedback("Выдано: +1 ур. всем Полиролям!", false)
+			cube_view.play_click_sound()
+		"instant_win":
+			if hud.is_result_open() or hud.is_shop_open():
+				hud.show_dev_feedback("Доступно только во время уровня!", true)
+				return
+			_command_queue.clear()
+			_is_processing_queue = false
+			_is_busy = false
+			var prev_score := score
+			score = maxi(score, target_score)
+			var delta_pts := maxi(0, score - prev_score)
+			if delta_pts > 0:
+				run_manager.record_turn_score(delta_pts)
+			if run_manager.is_main_run_final_boss():
+				run_manager.update_final_boss_phase(score, target_score)
+			hud.update_run_stats(run_manager, score, target_score, moves_left, run_manager.get_level_max_moves(), cube)
+			await _handle_level_won(_run_epoch, 0.15)
 	trigger_screen_shake(4.0, 12.0)
 
 
@@ -786,8 +1106,12 @@ func _sync_visual_settings() -> void:
 			_shake_amp = 0.0
 			cube_stage.position = Vector2.ZERO
 			hud.offset = Vector2.ZERO
+		if _film_overlay_rect != null:
+			_film_overlay_rect.visible = bool(sm.vignette_enabled)
 	else:
 		_on_pixelation_changed(1.0)
+		if _film_overlay_rect != null:
+			_film_overlay_rect.visible = true
 
 
 func _setup_speedcube_mat() -> void:
@@ -833,3 +1157,67 @@ func _on_pixelation_changed(scale_val: float) -> void:
 		_pixelation_rect.visible = true
 		if _pixelation_mat != null:
 			_pixelation_mat.set_shader_parameter("pixel_scale", clamped)
+
+
+func _setup_film_overlay() -> void:
+	var film_layer := CanvasLayer.new()
+	film_layer.name = "FilmOverlayLayer"
+	film_layer.layer = 5
+	add_child(film_layer)
+
+	_film_overlay_rect = ColorRect.new()
+	_film_overlay_rect.name = "VintageFilmOverlay"
+	_film_overlay_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_film_overlay_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_film_overlay_rect.color = Color.WHITE
+
+	var film_shader := load("res://shaders/film_overlay.gdshader") as Shader
+	if film_shader != null:
+		_film_shader_mat = ShaderMaterial.new()
+		_film_shader_mat.shader = film_shader
+		_film_shader_mat.set_shader_parameter("view_size", get_viewport_rect().size)
+		_film_overlay_rect.material = _film_shader_mat
+
+	film_layer.add_child(_film_overlay_rect)
+
+
+func _setup_glove_cursor() -> void:
+	_glove_cursor = GloveCursor.new()
+	_glove_cursor.name = "GloveCursorLayer"
+	_glove_cursor.set_cursor_query(_resolve_glove_cursor_state)
+	add_child(_glove_cursor)
+
+
+func _resolve_glove_cursor_state(mpos: Vector2) -> int:
+	var hovered := get_viewport().gui_get_hovered_control()
+	var is_over_interactive := _is_interactive_ui_control(hovered)
+	var is_over_cube := (hovered == null and cube_view != null and cube_view.is_pointer_over_cube(mpos))
+
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		if cube_view != null and cube_view.is_cube_dragging():
+			return GloveCursor.State.GRAB_FIST
+		if is_over_interactive or is_over_cube:
+			return GloveCursor.State.GRAB_FIST
+		if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and hovered == null:
+			return GloveCursor.State.GRAB_FIST
+
+	if is_over_interactive or is_over_cube:
+		return GloveCursor.State.OPEN_HAND
+	return GloveCursor.State.POINT
+
+
+func _is_interactive_ui_control(ctrl: Control) -> bool:
+	var c := ctrl
+	var steps := 0
+	while c != null and steps < 4:
+		if c is BaseButton:
+			return not (c as BaseButton).disabled
+		if c is Slider:
+			return true
+		if c.mouse_default_cursor_shape == Control.CURSOR_POINTING_HAND or c.mouse_default_cursor_shape == Control.CURSOR_HELP:
+			return true
+		if c.mouse_filter == Control.MOUSE_FILTER_STOP:
+			return false
+		c = c.get_parent() as Control
+		steps += 1
+	return false

@@ -14,14 +14,20 @@ const INTEREST_COINS_STEP := 6
 const MAX_INTEREST_BONUS := 3
 const BASE_REROLL_COST := 1
 const MAX_STICKER_CASE_SLOTS := 3
+const MAX_TOOL_SLOTS := 2
 const DEFAULT_MAX_SCRAMBLES := 3
 
 const WORKSHOP_PLATE := "plate"
 const WORKSHOP_CORNER := "corner"
 const WORKSHOP_SCRAPER := "scraper"
+const WORKSHOP_TWEEZERS := "tweezers"
 const WORKSHOP_PLATE_COST := 4
 const WORKSHOP_CORNER_COST := 6
 const WORKSHOP_SCRAPER_COST := 4
+const WORKSHOP_TWEEZERS_COST := 5
+const FINAL_BOSS_NAME := "Великий Скрамбл"
+const FINAL_BOSS_PHASE1_END := 0.33
+const FINAL_BOSS_PHASE2_END := 0.66
 const COLOR_WHITE := CubeLogic.Face.U
 const COLOR_YELLOW := CubeLogic.Face.D
 const COLOR_ORANGE := CubeLogic.Face.L
@@ -211,11 +217,11 @@ const BOSSES: Array[Dictionary] = [
 	},
 	{
 		"stage": 7,
-		"name": "Скрытая грань",
+		"name": FINAL_BOSS_NAME,
 		"preview_name": "Скрытый босс ???",
-		"short_tag": "???",
+		"short_tag": "7/7",
 		"color": Color("#7C4DFF"),
-		"effect_text": "Без модификатора (финальное испытание)",
+		"effect_text": "3 фазы: Заклинивание (0–33%) → Монохром (33–66%) → Слепая зона (66–100%)",
 		"hidden": true,
 	},
 ]
@@ -225,6 +231,7 @@ var current_level_in_stage: int = 1
 var is_endless_mode: bool = false
 var coins: int = STARTING_COINS
 var sticker_case: Array[Dictionary] = []
+var tool_slots: Array[Dictionary] = []
 var stage_offered_or_bought_stickers: Array[String] = []
 var stage_bought_stickers: Array[String] = []
 var best_turn_score: int = 0
@@ -238,6 +245,7 @@ var stage_modifiers: Dictionary = {}
 var stage_fading_colors: Dictionary = {}
 var stage_blind_faces: Dictionary = {}
 var active_boss_sticker_count: int = -1
+var final_boss_phase: int = 1
 var _boss_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 
@@ -261,6 +269,7 @@ func reset_run(rng: RandomNumberGenerator = null) -> void:
 	is_endless_mode = false
 	coins = STARTING_COINS
 	sticker_case.clear()
+	tool_slots.clear()
 	stage_offered_or_bought_stickers.clear()
 	stage_bought_stickers.clear()
 	best_turn_score = 0
@@ -269,6 +278,7 @@ func reset_run(rng: RandomNumberGenerator = null) -> void:
 	current_scrambles = max_scrambles
 	shop_reroll_cost = BASE_REROLL_COST
 	active_boss_sticker_count = -1
+	final_boss_phase = 1
 	_init_upgrade_levels()
 	_generate_stage_modifiers(rng if rng != null else _boss_rng)
 
@@ -296,6 +306,10 @@ func _generate_stage_modifiers(rng: RandomNumberGenerator) -> void:
 		var mid := String(stage_modifiers.get(st, ""))
 		_init_stage_modifier_params(st, mid, rng)
 
+	# Pre-roll side face for Stage 7 Final Boss ("Великий Скрамбл") Phase 3 Blind Spot.
+	var side_faces: Array[int] = [CubeLogic.Face.F, CubeLogic.Face.R]
+	stage_blind_faces[MAX_MAIN_STAGE] = side_faces[rng.randi_range(0, side_faces.size() - 1)]
+
 
 func _init_stage_modifier_params(stage: int, mod_id: String, rng: RandomNumberGenerator) -> void:
 	if mod_id == MOD_FADING:
@@ -320,6 +334,7 @@ func enter_endless_mode() -> void:
 	stage_offered_or_bought_stickers.clear()
 	stage_bought_stickers.clear()
 	active_boss_sticker_count = -1
+	final_boss_phase = 1
 	_ensure_endless_stage_modifier(current_stage)
 	restore_scrambles()
 
@@ -360,9 +375,68 @@ static func get_modifier_def(mod_id: String) -> Dictionary:
 	return (BOSS_MODIFIER_CATALOG.get(mod_id, {}) as Dictionary).duplicate(true)
 
 
+func get_final_boss_phase_modifier_id(phase: int = -1) -> String:
+	var ph := final_boss_phase if phase < 1 else phase
+	match ph:
+		1:
+			return MOD_JAMMED
+		2:
+			return MOD_MONOCHROME
+		3:
+			return MOD_BLIND_SPOT
+		_:
+			return MOD_JAMMED
+
+
+func get_final_boss_phase_label(phase: int = -1) -> String:
+	var ph := final_boss_phase if phase < 1 else phase
+	match ph:
+		1:
+			return "Фаза 1/3 (0–33%) • Заклинивание"
+		2:
+			return "Фаза 2/3 (33–66%) • Монохром"
+		3:
+			return "Фаза 3/3 (66–100%) • Слепая зона"
+		_:
+			return "Фаза 1/3 • Заклинивание"
+
+
+func reset_final_boss_phase() -> void:
+	final_boss_phase = 1
+
+
+func compute_final_boss_phase(current_score: int, current_target: int) -> int:
+	if current_target <= 0:
+		return 1
+	var ratio := float(current_score) / float(current_target)
+	if ratio >= FINAL_BOSS_PHASE2_END:
+		return 3
+	if ratio >= FINAL_BOSS_PHASE1_END:
+		return 2
+	return 1
+
+
+func update_final_boss_phase(current_score: int, current_target: int) -> Dictionary:
+	if not is_main_run_final_boss():
+		return {"changed": false, "from_phase": final_boss_phase, "to_phase": final_boss_phase}
+	var next_phase := compute_final_boss_phase(current_score, current_target)
+	if next_phase == final_boss_phase:
+		return {"changed": false, "from_phase": final_boss_phase, "to_phase": final_boss_phase}
+	var prev_phase := final_boss_phase
+	final_boss_phase = next_phase
+	return {
+		"changed": true,
+		"from_phase": prev_phase,
+		"to_phase": next_phase,
+		"modifier_id": get_final_boss_phase_modifier_id(next_phase),
+	}
+
+
 func get_active_boss_modifier_id() -> String:
 	if not is_boss_level():
 		return ""
+	if is_main_run_final_boss():
+		return get_final_boss_phase_modifier_id(final_boss_phase)
 	return get_stage_modifier_id(current_stage)
 
 
@@ -446,6 +520,26 @@ func get_boss_modifier_display(stage: int = -1, cube: CubeLogic = null, sticker_
 	var boss := get_boss_info(st)
 	var mod_id := get_stage_modifier_id(st)
 	var preview_name := get_stage_boss_preview_name(st)
+	if st == MAX_MAIN_STAGE:
+		if current_stage == MAX_MAIN_STAGE and is_boss_level():
+			mod_id = get_final_boss_phase_modifier_id(final_boss_phase)
+		else:
+			return {
+				"stage": st,
+				"has_modifier": false,
+				"is_final_boss": true,
+				"phase": 0,
+				"id": "",
+				"tier": 3,
+				"tier_label": "Финал • 3 фазы",
+				"icon": "👑",
+				"name": FINAL_BOSS_NAME,
+				"desc": String(boss.get("effect_text", "")),
+				"boss_name": preview_name,
+				"boss_color": boss["color"],
+				"gluttony_stickers": 0,
+				"gluttony_pct": 0,
+			}
 	if mod_id == "" or not BOSS_MODIFIER_CATALOG.has(mod_id):
 		return {
 			"stage": st,
@@ -489,14 +583,24 @@ func get_boss_modifier_display(stage: int = -1, cube: CubeLogic = null, sticker_
 		var side_str := "левая-передняя (Перед)" if bf == CubeLogic.Face.F else "правая боковая (Право)"
 		desc = "Боковая грань (%s) скрывает цвета под «?» до завершения хода." % side_str
 
+	var disp_name := String(def.get("name", ""))
+	var disp_icon := String(def.get("icon", ""))
+	var disp_tier := String(def.get("tier_label", "Умеренный"))
+	var is_final := (st == MAX_MAIN_STAGE and current_stage == MAX_MAIN_STAGE and is_boss_level())
+	if is_final:
+		disp_name = "%s • %s" % [get_final_boss_phase_label(final_boss_phase).split(" • ")[0], disp_name]
+		disp_tier = "Финал • Фаза %d/3" % final_boss_phase
+
 	return {
 		"stage": st,
 		"has_modifier": true,
+		"is_final_boss": is_final,
+		"phase": final_boss_phase if is_final else 0,
 		"id": mod_id,
 		"tier": int(def.get("tier", 1)),
-		"tier_label": String(def.get("tier_label", "Умеренный")),
-		"icon": String(def.get("icon", "")),
-		"name": String(def.get("name", "")),
+		"tier_label": disp_tier,
+		"icon": disp_icon,
+		"name": disp_name,
 		"desc": desc,
 		"boss_name": preview_name,
 		"boss_color": boss["color"],
@@ -647,6 +751,7 @@ func consume_shop_reroll() -> bool:
 func advance_level() -> bool:
 	reset_shop_reroll_cost()
 	active_boss_sticker_count = -1
+	final_boss_phase = 1
 	if current_level_in_stage < LEVELS_PER_STAGE:
 		current_level_in_stage += 1
 		return false
@@ -756,14 +861,6 @@ func sell_sticker_from_case(slot_idx: int) -> Dictionary:
 	return _apply_sticker_sale(item)
 
 
-func sell_sticker_from_cube(cube: CubeLogic, face: int, cell_index: int) -> Dictionary:
-	if cube == null or not cube.has_cell_sticker(face, cell_index):
-		return {"sold": false}
-	var item := cube.get_cell_sticker(face, cell_index)
-	cube.clear_cell_sticker(face, cell_index)
-	return _apply_sticker_sale(item)
-
-
 func _apply_sticker_sale(item: Dictionary) -> Dictionary:
 	var sell_price := StickerManager.get_sticker_sell_price(item)
 	coins += sell_price
@@ -850,19 +947,86 @@ func get_workshop_item_cost(tool_id: String) -> int:
 			return WORKSHOP_CORNER_COST
 		WORKSHOP_SCRAPER:
 			return WORKSHOP_SCRAPER_COST
+		WORKSHOP_TWEEZERS:
+			return WORKSHOP_TWEEZERS_COST
 		_:
 			return 0
 
 
-func can_buy_workshop_item(tool_id: String, cube: CubeLogic = null) -> bool:
+func is_tool_slots_full() -> bool:
+	return tool_slots.size() >= MAX_TOOL_SLOTS
+
+
+func can_buy_tool_to_slot(tool_id: String) -> bool:
+	var cost := get_workshop_item_cost(tool_id)
+	if cost <= 0 or not (tool_id in [WORKSHOP_SCRAPER, WORKSHOP_TWEEZERS]):
+		return false
+	return coins >= cost and not is_tool_slots_full()
+
+
+func buy_tool_to_slot(tool_id: String) -> bool:
+	match tool_id:
+		WORKSHOP_SCRAPER:
+			return buy_tool_scraper()
+		WORKSHOP_TWEEZERS:
+			return buy_tool_tweezers()
+		_:
+			return false
+
+
+func can_buy_scraper_to_slot() -> bool:
+	return coins >= WORKSHOP_SCRAPER_COST and not is_tool_slots_full()
+
+
+func buy_tool_scraper() -> bool:
+	if not can_buy_scraper_to_slot():
+		return false
+	coins -= WORKSHOP_SCRAPER_COST
+	tool_slots.append({
+		"id": WORKSHOP_SCRAPER,
+		"name": "Скребок",
+		"cost": WORKSHOP_SCRAPER_COST,
+	})
+	return true
+
+
+func can_buy_tweezers_to_slot() -> bool:
+	return coins >= WORKSHOP_TWEEZERS_COST and not is_tool_slots_full()
+
+
+func buy_tool_tweezers() -> bool:
+	if not can_buy_tweezers_to_slot():
+		return false
+	coins -= WORKSHOP_TWEEZERS_COST
+	tool_slots.append({
+		"id": WORKSHOP_TWEEZERS,
+		"name": "Магнитный пинцет",
+		"cost": WORKSHOP_TWEEZERS_COST,
+	})
+	return true
+
+
+func add_tool_to_slots(item: Dictionary) -> bool:
+	if item.is_empty() or is_tool_slots_full():
+		return false
+	tool_slots.append(item.duplicate(true))
+	return true
+
+
+func remove_tool_slot(slot_idx: int) -> Dictionary:
+	if slot_idx < 0 or slot_idx >= tool_slots.size():
+		return {}
+	var removed: Dictionary = tool_slots[slot_idx]
+	tool_slots.remove_at(slot_idx)
+	return removed
+
+
+func can_buy_workshop_item(tool_id: String, _cube: CubeLogic = null) -> bool:
 	var cost := get_workshop_item_cost(tool_id)
 	if cost <= 0 or coins < cost:
 		return false
-	if tool_id == WORKSHOP_SCRAPER:
-		if is_case_full():
-			return false
-		if cube != null and not cube.has_any_cell_sticker():
-			return false
+	if tool_id in [WORKSHOP_SCRAPER, WORKSHOP_TWEEZERS]:
+		return not is_tool_slots_full()
 	return true
 
 
@@ -885,18 +1049,64 @@ func apply_workshop_corner(cube: CubeLogic, face: int, cell_index: int, color_id
 	return painted
 
 
-func apply_workshop_scraper(cube: CubeLogic, face: int, cell_index: int, cost: int = WORKSHOP_SCRAPER_COST) -> Dictionary:
-	if cube == null or coins < cost or is_case_full() or not cube.has_cell_sticker(face, cell_index):
+## Dual-mode Scraper from tool slot:
+## - Scenario A (cell has tactical sticker): strips & sells sticker at floor(50%), keeps underlying color intact, activates Masochist if stripped.
+## - Scenario B (colored cell without sticker): scrapes cell color into empty matte black (COLOR_EMPTY = -1).
+## - Already empty black cell without sticker: rejected without consuming Scraper.
+func use_scraper_tool(slot_idx: int, cube: CubeLogic, face: int, cell_index: int) -> Dictionary:
+	if cube == null or slot_idx < 0 or slot_idx >= tool_slots.size():
 		return {"applied": false}
-	var item := cube.get_cell_sticker(face, cell_index)
-	if not add_sticker_to_case(item):
+	var tool_item: Dictionary = tool_slots[slot_idx]
+	if String(tool_item.get("id", "")) != WORKSHOP_SCRAPER:
 		return {"applied": false}
-	cube.clear_cell_sticker(face, cell_index)
-	coins -= cost
+	if face < 0 or face >= CubeLogic.FACE_COUNT or cell_index < 0 or cell_index >= CubeLogic.CELLS_PER_FACE:
+		return {"applied": false}
+
+	if cube.has_cell_sticker(face, cell_index):
+		var item := cube.get_cell_sticker(face, cell_index)
+		cube.clear_cell_sticker(face, cell_index)
+		var sale := _apply_sticker_sale(item)
+		remove_tool_slot(slot_idx)
+		return {
+			"applied": true,
+			"mode": "sell_sticker",
+			"item": item,
+			"id": String(sale.get("id", "")),
+			"name": String(sale.get("name", "Наклейка")),
+			"coins": int(sale.get("coins", 0)),
+			"bonus_scrambles": int(sale.get("bonus_scrambles", 0)),
+		}
+
+	if cube.scrape_cell_color(face, cell_index):
+		remove_tool_slot(slot_idx)
+		return {
+			"applied": true,
+			"mode": "scrape_color",
+			"coins": 0,
+			"bonus_scrambles": 0,
+		}
+
+	return {"applied": false}
+
+
+## Magnetic Tweezers from tool slot: swaps two orthogonal neighbor cells on the same face
+## (preserving and exchanging colors, stickers, and Bomb permanent chip bonuses) without spending a move.
+func use_tweezers_tool(slot_idx: int, cube: CubeLogic, face_a: int, idx_a: int, face_b: int, idx_b: int) -> Dictionary:
+	if cube == null or slot_idx < 0 or slot_idx >= tool_slots.size():
+		return {"applied": false}
+	var tool_item: Dictionary = tool_slots[slot_idx]
+	if String(tool_item.get("id", "")) != WORKSHOP_TWEEZERS:
+		return {"applied": false}
+	if not CubeLogic.are_cells_orthogonal_neighbors_on_face(face_a, idx_a, face_b, idx_b):
+		return {"applied": false}
+	if not cube.swap_face_cells(face_a, idx_a, idx_b):
+		return {"applied": false}
+	remove_tool_slot(slot_idx)
 	return {
 		"applied": true,
-		"item": item,
-		"name": String(item.get("name", "Наклейка")),
+		"face": face_a,
+		"idx_a": idx_a,
+		"idx_b": idx_b,
 	}
 
 
@@ -919,5 +1129,6 @@ static func count_cube_colors(cube: CubeLogic) -> Dictionary:
 		return counts
 	for c in cube.cells:
 		var cid := int(c)
-		counts[cid] = int(counts.get(cid, 0)) + 1
+		if cid >= 0 and counts.has(cid):
+			counts[cid] = int(counts.get(cid, 0)) + 1
 	return counts

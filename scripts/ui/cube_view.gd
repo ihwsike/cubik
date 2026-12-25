@@ -12,9 +12,8 @@ signal score_step_updated(running_chips: int, running_mult: float, status_text: 
 signal sticker_place_requested(face: int, cell_index: int)
 signal sticker_aim_cancelled
 signal sticker_aim_hovered(face: int, cell_index: int)
-signal sticker_sell_cell_requested(face: int, cell_index: int)
-signal sticker_sell_cancelled
 signal workshop_cell_requested(tool_id: String, face: int, cell_index: int)
+signal tweezers_swap_requested(face: int, idx_a: int, idx_b: int)
 signal workshop_pick_cancelled
 signal cell_hover_info_changed(info_text: String, screen_pos: Vector2)
 signal animation_finished
@@ -28,8 +27,9 @@ enum RollAxis {
 
 const CELL_SIZE := 44.0
 const STICKER_MARGIN := 0.06
-const NET_CELL := 32.0
-const NET_FACE_GAP := 22.0
+const NET_CELL := 22.0
+const NET_FACE_GAP := 24.0
+const NET_Y_OFFSET := -34.0
 
 ## Standard isometric camera basis (45 deg around Y, ~35.26 deg around X) looking from (+1, +1, +1).
 const ISO_SCALE := CELL_SIZE / 0.81649658 # CELL_SIZE / sqrt(2/3)
@@ -56,15 +56,15 @@ const SCRAMBLE_STEP_SLOW2_DURATION := 0.14
 const UNFOLD_DURATION := 0.34
 const LOCK_BADGE_RADIUS := 14.0
 
-const PLASTIC_OUTER_COLOR := Color("#13161C")
-const PLASTIC_SEAM_COLOR := Color("#0A0C10")
-const CAP_GRAPHITE_COLOR := Color("#181A1F")
-const CAP_BEVEL_COLOR := Color("#272B35")
-const CAP_CORE_LINE_COLOR := Color("#0D0F13")
-const CAP_HUB_COLOR := Color("#21252D")
+const PLASTIC_OUTER_COLOR := Color("#191410")
+const PLASTIC_SEAM_COLOR := Color("#0D0906")
+const CAP_GRAPHITE_COLOR := Color("#211A15")
+const CAP_BEVEL_COLOR := Color("#33281F")
+const CAP_CORE_LINE_COLOR := Color("#0E0A07")
+const CAP_HUB_COLOR := Color("#2B221A")
 
-const RIM_DEFAULT_COLOR := Color("#2C3E50")
-const RIM_READY_COLOR := Color("#00F5D4")
+const RIM_DEFAULT_COLOR := Color("#8B6933", 0.65)
+const RIM_READY_COLOR := Color("#F2C45A")
 
 const FACE_SHADE: Dictionary = {
 	CubeLogic.Face.U: 1.00,
@@ -104,13 +104,15 @@ var _aim_sticker: Dictionary = {}
 var _aim_hover_face := -1
 var _aim_hover_idx := -1
 var _aim_pulse_time := 0.0
-var _sell_pick_active := false
-var _sell_hover_face := -1
-var _sell_hover_idx := -1
 var _workshop_mode := ""
 var _workshop_color_id := 0
 var _workshop_hover_face := -1
 var _workshop_hover_idx := -1
+var _tweezers_first_face := -1
+var _tweezers_first_idx := -1
+var _idle_bob_time := 0.0
+var _idle_bob_blend := 1.0
+var _idle_bob_offset := Vector2.ZERO
 
 # Unfolded 2D net Polygon2D nodes (used only when _unfold_t > 0.0)
 var _net_stickers: Dictionary = {} # face -> Array[Dictionary]
@@ -131,6 +133,8 @@ var _cube_ref: CubeLogic = null
 var _run_mgr_ref: RunManager = null
 var _controls_enabled := true
 var _is_animating := false
+var _score_wave_skip := false
+var _score_wave_cancelled := false
 var _scramble_animating := false
 var _queued_count := 0
 var _is_unfolded := false
@@ -289,7 +293,7 @@ func _build_net_backdrop() -> void:
 		var center := _get_net_face_center(face)
 		var half := face_span * 0.5 + 4.0
 		var box := Polygon2D.new()
-		box.color = Color("#0B1016")
+		box.color = Color("#1A130D")
 		box.polygon = PackedVector2Array([
 			center + Vector2(-half, -half),
 			center + Vector2(half, -half),
@@ -300,7 +304,7 @@ func _build_net_backdrop() -> void:
 
 		var rim := Line2D.new()
 		rim.width = 2.0
-		rim.default_color = Color("#2C3E50")
+		rim.default_color = Color("#C89B3C")
 		rim.closed = true
 		rim.points = box.polygon
 		_net_backdrop.add_child(rim)
@@ -308,11 +312,11 @@ func _build_net_backdrop() -> void:
 		var lbl := Label.new()
 		lbl.text = "%s (%s)" % [CubeLogic.FACE_LETTERS[face], CubeLogic.FACE_NAMES[face]]
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		lbl.add_theme_font_size_override("font_size", 11)
-		lbl.add_theme_color_override("font_color", Color("#95A5A6"))
-		lbl.size = Vector2(face_span, 18)
-		var label_y := center.y - half - 18.0 if face != CubeLogic.Face.D else center.y + half + 2.0
-		lbl.position = Vector2(center.x - face_span * 0.5, label_y)
+		lbl.add_theme_font_size_override("font_size", 10)
+		lbl.add_theme_color_override("font_color", Color("#F2E4C6"))
+		lbl.size = Vector2(face_span + 16.0, 15)
+		var label_y := center.y - half - 15.0 if face != CubeLogic.Face.D else center.y + half + 2.0
+		lbl.position = Vector2(center.x - (face_span + 16.0) * 0.5, label_y)
 		_net_backdrop.add_child(lbl)
 
 
@@ -362,17 +366,17 @@ func _create_net_sticker_node(face: int, row: int, col: int) -> Dictionary:
 	var st_badge := Label.new()
 	st_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	st_badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	st_badge.size = Vector2(28, 18)
-	st_badge.position = Vector2(-14, -9)
-	st_badge.add_theme_font_size_override("font_size", 11)
+	st_badge.size = Vector2(22, 16)
+	st_badge.position = Vector2(-11, -8)
+	st_badge.add_theme_font_size_override("font_size", 10)
 	st_badge.add_theme_color_override("font_color", Color("#FFE600"))
 	st_badge.add_theme_color_override("font_outline_color", Color("#0B1016"))
-	st_badge.add_theme_constant_override("outline_size", 4)
+	st_badge.add_theme_constant_override("outline_size", 3)
 	st_badge.visible = false
 	root.add_child(st_badge)
 
 	var debuff_line1 := Line2D.new()
-	debuff_line1.width = 2.6
+	debuff_line1.width = 2.2
 	debuff_line1.default_color = Color("#C0392B", 0.72)
 	debuff_line1.z_index = 2
 	debuff_line1.visible = false
@@ -380,7 +384,7 @@ func _create_net_sticker_node(face: int, row: int, col: int) -> Dictionary:
 	root.add_child(debuff_line1)
 
 	var debuff_line2 := Line2D.new()
-	debuff_line2.width = 2.6
+	debuff_line2.width = 2.2
 	debuff_line2.default_color = Color("#C0392B", 0.72)
 	debuff_line2.z_index = 2
 	debuff_line2.visible = false
@@ -391,12 +395,12 @@ func _create_net_sticker_node(face: int, row: int, col: int) -> Dictionary:
 	blind_lbl.text = "?"
 	blind_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	blind_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	blind_lbl.size = Vector2(28, 22)
-	blind_lbl.position = Vector2(-14, -11)
-	blind_lbl.add_theme_font_size_override("font_size", 15)
+	blind_lbl.size = Vector2(22, 18)
+	blind_lbl.position = Vector2(-11, -9)
+	blind_lbl.add_theme_font_size_override("font_size", 13)
 	blind_lbl.add_theme_color_override("font_color", Color("#74B9FF"))
 	blind_lbl.add_theme_color_override("font_outline_color", Color("#0B1016"))
-	blind_lbl.add_theme_constant_override("outline_size", 4)
+	blind_lbl.add_theme_constant_override("outline_size", 3)
 	blind_lbl.visible = false
 	root.add_child(blind_lbl)
 
@@ -404,9 +408,9 @@ func _create_net_sticker_node(face: int, row: int, col: int) -> Dictionary:
 	jam_lbl.text = "🔒"
 	jam_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	jam_lbl.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-	jam_lbl.size = Vector2(18, 18)
-	jam_lbl.position = Vector2(-13, -13)
-	jam_lbl.add_theme_font_size_override("font_size", 10)
+	jam_lbl.size = Vector2(14, 14)
+	jam_lbl.position = Vector2(-10, -10)
+	jam_lbl.add_theme_font_size_override("font_size", 8)
 	jam_lbl.add_theme_color_override("font_color", Color("#FF6B6B"))
 	jam_lbl.visible = false
 	root.add_child(jam_lbl)
@@ -554,17 +558,45 @@ func _apply_unfold_pose(t: float) -> void:
 func _process(delta: float) -> void:
 	if Engine.is_editor_hint():
 		return
-	if _aim_active or _sell_pick_active or _workshop_mode != "":
+	if _aim_active or _workshop_mode != "":
 		_aim_pulse_time += delta * 5.4
 		if _cube_3d_canvas != null:
 			_cube_3d_canvas.queue_redraw()
 
+	# Subtle 1930s idle hover/float when at rest; smoothly returns to zero when hovering or interacting.
+	var want_idle := (
+		_controls_enabled
+		and not _is_unfolded
+		and not _is_animating
+		and not _scramble_animating
+		and not _swipe_active
+		and not _roll_drag_active
+		and not _rot_active
+		and not _aim_active
+		and _workshop_mode == ""
+	)
+	if want_idle and get_viewport() != null:
+		if is_pointer_over_cube(get_global_mouse_position()):
+			want_idle = false
+	var target_blend := 1.0 if want_idle else 0.0
+	var blend_speed := 3.2 if want_idle else 10.0
+	_idle_bob_blend = lerpf(_idle_bob_blend, target_blend, minf(1.0, delta * blend_speed))
+	if _idle_bob_blend > 0.004 and not _is_unfolded:
+		_idle_bob_time += delta * 1.45
+		_idle_bob_offset = Vector2(
+			cos(_idle_bob_time * 0.65) * 1.1 * _idle_bob_blend,
+			sin(_idle_bob_time) * 3.6 * _idle_bob_blend
+		)
+	else:
+		_idle_bob_offset = Vector2.ZERO
+	if _cube_3d_canvas != null:
+		_cube_3d_canvas.position = _idle_bob_offset
+	if _badges_layer != null:
+		_badges_layer.position = _idle_bob_offset
+
 
 func set_sticker_aim_mode(active: bool, sticker: Dictionary = {}) -> void:
 	if active:
-		_sell_pick_active = false
-		_sell_hover_face = -1
-		_sell_hover_idx = -1
 		_workshop_mode = ""
 		_workshop_hover_face = -1
 		_workshop_hover_idx = -1
@@ -583,50 +615,28 @@ func set_sticker_aim_mode(active: bool, sticker: Dictionary = {}) -> void:
 		_cube_3d_canvas.queue_redraw()
 
 
-func set_cube_sell_mode(active: bool) -> void:
-	if active:
-		_aim_active = false
-		_aim_sticker = {}
-		_aim_hover_face = -1
-		_aim_hover_idx = -1
-		_workshop_mode = ""
-		_workshop_hover_face = -1
-		_workshop_hover_idx = -1
-		_clear_passive_cell_hover()
-		_cancel_active_gestures()
-		_sell_pick_active = true
-		_aim_pulse_time = 0.0
-		_update_sell_hover(get_local_mouse_position(), get_global_mouse_position())
-	else:
-		_sell_pick_active = false
-		_sell_hover_face = -1
-		_sell_hover_idx = -1
-		cell_hover_info_changed.emit("", Vector2.ZERO)
-	if _cube_3d_canvas != null:
-		_cube_3d_canvas.queue_redraw()
-
-
 func set_workshop_pick_mode(active: bool, tool_id: String = "", color_id: int = 0) -> void:
 	if active and tool_id != "":
 		_aim_active = false
 		_aim_sticker = {}
 		_aim_hover_face = -1
 		_aim_hover_idx = -1
-		_sell_pick_active = false
-		_sell_hover_face = -1
-		_sell_hover_idx = -1
 		_clear_passive_cell_hover()
 		_cancel_active_gestures()
 		_workshop_mode = tool_id
 		_workshop_color_id = color_id
 		_workshop_hover_face = -1
 		_workshop_hover_idx = -1
+		_tweezers_first_face = -1
+		_tweezers_first_idx = -1
 		_aim_pulse_time = 0.0
 		_update_workshop_hover(get_local_mouse_position(), get_global_mouse_position())
 	else:
 		_workshop_mode = ""
 		_workshop_hover_face = -1
 		_workshop_hover_idx = -1
+		_tweezers_first_face = -1
+		_tweezers_first_idx = -1
 		_roll_drag_active = false
 		cell_hover_info_changed.emit("", Vector2.ZERO)
 	if _cube_3d_canvas != null:
@@ -635,6 +645,10 @@ func set_workshop_pick_mode(active: bool, tool_id: String = "", color_id: int = 
 
 func is_workshop_pick_mode() -> bool:
 	return _workshop_mode != ""
+
+
+func get_workshop_pick_mode() -> String:
+	return _workshop_mode
 
 
 func _is_workshop_cell_valid(face: int, idx: int) -> bool:
@@ -647,7 +661,15 @@ func _is_workshop_cell_valid(face: int, idx: int) -> bool:
 			return idx in [0, 2, 6, 8]
 		RunManager.WORKSHOP_SCRAPER:
 			var flat_idx := face * 9 + idx
-			return flat_idx >= 0 and flat_idx < _stickers_cache.size() and not _stickers_cache[flat_idx].is_empty()
+			var has_st := flat_idx >= 0 and flat_idx < _stickers_cache.size() and not _stickers_cache[flat_idx].is_empty()
+			if has_st:
+				return true
+			var has_color := flat_idx >= 0 and flat_idx < _cells_cache.size() and _cells_cache[flat_idx] != CubeLogic.COLOR_EMPTY
+			return has_color
+		RunManager.WORKSHOP_TWEEZERS:
+			if _tweezers_first_face < 0:
+				return true
+			return CubeLogic.are_cells_orthogonal_neighbors_on_face(_tweezers_first_face, _tweezers_first_idx, face, idx)
 		_:
 			return false
 
@@ -678,53 +700,33 @@ func _update_workshop_hover(local_pos: Vector2, screen_pos: Vector2) -> void:
 				var flat_idx := next_face * 9 + next_idx
 				var st: Dictionary = _stickers_cache[flat_idx] if (flat_idx >= 0 and flat_idx < _stickers_cache.size()) else {}
 				if not st.is_empty():
-					var def := StickerManager.get_sticker_def(String(st.get("id", "")))
-					tip = "🔧 Снять «%s» и вернуть в Кейс\nЛКМ — снять | ПКМ / WASD — вращать куб" % String(def.get("name", "Наклейка"))
+					var sid := String(st.get("id", ""))
+					var def := StickerManager.get_sticker_def(sid)
+					var sell_p := StickerManager.get_sticker_sell_price(st)
+					var extra := " (+1 «Перемешать»)" if sid == StickerManager.ID_MASOCHIST else ""
+					tip = "🔧 Продать наклейку «%s» за +%d мон.%s\nЛКМ — снять | ПКМ / WASD — вращать куб" % [
+						String(def.get("name", "Наклейка")),
+						sell_p,
+						extra,
+					]
 				else:
-					tip = "⚠️ На этой клетке нет наклейки\nПКМ / WASD — вращать куб"
+					var cell_col := _cells_cache[flat_idx] if flat_idx < _cells_cache.size() else CubeLogic.COLOR_EMPTY
+					if cell_col != CubeLogic.COLOR_EMPTY:
+						tip = "🔧 Соскрести цветной слой в пустой чёрный квадрат\nЛКМ — соскрести | ПКМ / WASD — вращать куб"
+					else:
+						tip = "⚠️ Клетка уже пустая (чёрная) и без наклейки\nПКМ / WASD — вращать куб"
+			RunManager.WORKSHOP_TWEEZERS:
+				if _tweezers_first_face < 0:
+					tip = "🧲 Магнитный пинцет: шаг 1/2 — выберите первую клетку\nЛКМ — выбрать | ПКМ / Esc — отмена"
+				elif CubeLogic.are_cells_orthogonal_neighbors_on_face(_tweezers_first_face, _tweezers_first_idx, next_face, next_idx):
+					tip = "🧲 Поменять местами выбранные клетки без траты хода\nЛКМ — обменять | ПКМ / Esc — сбросить выбор"
+				elif next_face == _tweezers_first_face and next_idx == _tweezers_first_idx:
+					tip = "🧲 Первая клетка выбрана — кликните по соседней по вертикали/горизонтали\nЛКМ / ПКМ / Esc — отменить выбор"
+				else:
+					tip = "⚠️ Можно обменять только с соседней клеткой на этой же грани\nПКМ / Esc — отменить выбор"
 	if next_face != _workshop_hover_face or next_idx != _workshop_hover_idx:
 		_workshop_hover_face = next_face
 		_workshop_hover_idx = next_idx
-		_cube_3d_canvas.queue_redraw()
-	cell_hover_info_changed.emit(tip, screen_pos if tip != "" else Vector2.ZERO)
-
-
-func is_cube_sell_mode() -> bool:
-	return _sell_pick_active
-
-
-func _update_sell_hover(local_pos: Vector2, screen_pos: Vector2) -> void:
-	if not _sell_pick_active or _is_unfolded:
-		if _sell_hover_face != -1 or _sell_hover_idx != -1:
-			_sell_hover_face = -1
-			_sell_hover_idx = -1
-			cell_hover_info_changed.emit("", Vector2.ZERO)
-			_cube_3d_canvas.queue_redraw()
-		return
-	var hit := _hit_test_iso(local_pos)
-	var next_face := -1
-	var next_idx := -1
-	var tip := ""
-	if not hit.is_empty():
-		var f := int(hit["face"])
-		var idx := int(hit["index"])
-		var flat_idx := f * 9 + idx
-		if flat_idx >= 0 and flat_idx < _stickers_cache.size() and not _stickers_cache[flat_idx].is_empty():
-			next_face = f
-			next_idx = idx
-			var st: Dictionary = _stickers_cache[flat_idx]
-			var sid := String(st.get("id", ""))
-			var def := StickerManager.get_sticker_def(sid)
-			var sell_price := StickerManager.get_sticker_sell_price(st)
-			var extra := " (+1 «Перемешать»)" if sid == StickerManager.ID_MASOCHIST else ""
-			tip = "💰 Продать «%s» за %d мон.%s\nЛКМ — продать | ПКМ / Esc — вернуться в магазин" % [
-				String(def.get("name", "Наклейка")),
-				sell_price,
-				extra,
-			]
-	if next_face != _sell_hover_face or next_idx != _sell_hover_idx:
-		_sell_hover_face = next_face
-		_sell_hover_idx = next_idx
 		_cube_3d_canvas.queue_redraw()
 	cell_hover_info_changed.emit(tip, screen_pos if tip != "" else Vector2.ZERO)
 
@@ -823,7 +825,7 @@ func sync_from_cube(cube: CubeLogic, run_mgr: RunManager = null) -> void:
 			var entry: Dictionary = list[i]
 			var color_id := cube.get_cell(face, i)
 			var base_col := CubeLogic.get_color(color_id)
-			var is_debuffed := (not is_blind and _debuffed_color >= 0 and color_id == _debuffed_color)
+			var is_debuffed := (not is_blind and color_id >= 0 and _debuffed_color >= 0 and color_id == _debuffed_color)
 			if is_blind:
 				base_col = Color("#1B2838")
 			elif _monochrome_mode:
@@ -1142,70 +1144,148 @@ func _set_rot_angle(angle_rad: float) -> void:
 	_cube_3d_canvas.queue_redraw()
 
 
-## Runs the Balatro-style scoring animation:
-## 1) Major combos (Full Face, Ring, Double Row, Cross, Line, Diagonal), 2) Pairs, 3) Active special stickers.
+func request_score_wave_skip() -> void:
+	_score_wave_skip = true
+
+
+func cancel_score_wave() -> void:
+	_score_wave_skip = true
+	_score_wave_cancelled = true
+	_is_animating = false
+
+
+func _wait_skippable(duration: float) -> void:
+	if _score_wave_skip or _score_wave_cancelled or duration <= 0.0:
+		return
+	var elapsed := 0.0
+	var tree := get_tree()
+	while elapsed < duration and not _score_wave_skip and not _score_wave_cancelled and is_inside_tree():
+		var dt := minf(0.025, duration - elapsed)
+		await tree.create_timer(dt).timeout
+		elapsed += dt
+
+
+## Runs the cascading scoring animation sequentially across Prism, Major Combos + Extra Cells, Pairs, and Stickers.
 func play_score_wave(eval_result: Dictionary, fast_mode: bool = false) -> void:
 	_is_animating = true
+	_score_wave_skip = fast_mode
+	_score_wave_cancelled = false
 	clear_highlights()
 
-	var running_chips := 0
-	var running_mult: float = Scorer.BASE_MULT
-	var major_list: Array = eval_result.get("major_patterns", [])
-	var pair_list: Array = eval_result.get("pair_patterns", [])
+	var cascade: Array[Dictionary] = []
 
-	# Stage 1: Major combos
-	for p in major_list:
-		var face: int = p["face"]
-		var cells: Array = p["cells"]
-		var center := _get_cells_centroid_iso(face, cells)
-		_pulse_pattern_cells(face, cells, Color("#F9CA24", 0.85), 0.28, 1.15)
-		var m_str := Scorer.format_mult(float(p["mult"]))
-		_spawn_score_popup(center, "+%d ×%s" % [int(p["chips"]), m_str], Color("#F9CA24"), 18)
+	# 1. Prism wild morphs that contributed to combos
+	for pt in eval_result.get("prism_triggers", []):
+		cascade.append({
+			"face": int(pt["face"]),
+			"cells": [int(pt["index"])],
+			"chips": 0,
+			"mult": 0.0,
+			"color": Color("#D980FA"),
+			"popup": "💎 Призма",
+			"font_size": 16,
+			"banner": "💎 Призма (%s)!" % String(pt.get("face_name", "Грань")),
+			"scale": 1.20,
+			"shake": 0.0,
+		})
 
-		running_chips += int(p["chips"])
-		running_mult = snappedf(running_mult + float(p["mult"]), 0.1)
-		score_step_updated.emit(running_chips, running_mult, "%s (%s)!" % [p["label"], p["face_name"]])
-		match String(p.get("type", "")):
+	# 2. Major combos + sequential Extra Cells (+0.1, +0.2, ...)
+	for p in eval_result.get("major_patterns", []):
+		var face: int = int(p["face"])
+		var face_name: String = String(p["face_name"])
+		var p_type := String(p.get("type", ""))
+		var p_shake := 0.0
+		var p_decay := 10.5
+		match p_type:
 			"full_face":
-				shake_requested.emit(11.0, 9.0)
+				p_shake = 11.0
+				p_decay = 9.0
 			"ring":
-				shake_requested.emit(8.5, 10.0)
+				p_shake = 8.5
+				p_decay = 10.0
 			"double_row":
-				shake_requested.emit(7.0, 11.0)
+				p_shake = 7.0
+				p_decay = 11.0
 			"cross":
-				shake_requested.emit(5.5, 12.0)
-		if not fast_mode:
-			await get_tree().create_timer(0.15).timeout
+				p_shake = 5.5
+				p_decay = 12.0
 
-	if not major_list.is_empty() and not fast_mode:
-		await get_tree().create_timer(0.08).timeout
-
-	# Stage 2: Pairs
-	for p in pair_list:
-		var face: int = p["face"]
-		var cells: Array = p["cells"]
-		var center := _get_cells_centroid_iso(face, cells)
-		_pulse_pattern_cells(face, cells, Color("#70A1FF", 0.72), 0.14, 1.11)
-		var p_mult := float(p.get("mult", 0.0))
-		if p_mult > 0.01:
-			_spawn_score_popup(center, "+%d ×%s" % [int(p["chips"]), Scorer.format_mult(p_mult)], Color("#70A1FF"), 16)
-			running_mult = snappedf(running_mult + p_mult, 0.1)
+		var extras: Array = p.get("extra_cells", [])
+		if extras.is_empty():
+			var p_chips := int(p["chips"])
+			var p_mult := float(p["mult"])
+			var pop_str := "+%d  +%s×" % [p_chips, Scorer.format_mult(p_mult)] if p_mult > 0.01 else "+%d" % p_chips
+			cascade.append({
+				"face": face,
+				"cells": p["cells"],
+				"chips": p_chips,
+				"mult": p_mult,
+				"color": Color("#F9CA24"),
+				"popup": pop_str,
+				"font_size": 18,
+				"banner": "%s (%s)!" % [String(p["label"]), face_name],
+				"scale": 1.16,
+				"shake": p_shake,
+				"shake_decay": p_decay,
+			})
 		else:
-			_spawn_score_popup(center, "+%d" % p["chips"], Color("#70A1FF"), 16)
+			var k := extras.size()
+			var ex_chips := k * Scorer.EXTRA_CELL_CHIPS
+			var ex_mult := Scorer._extra_cells_mult_bonus(k)
+			var base_chips := int(p["chips"]) - ex_chips
+			var base_mult := Scorer._round_tenth(float(p["mult"]) - ex_mult)
+			var base_cells: Array = p.get("base_cells", p["cells"])
+			var base_title := String(p.get("base_label", p["label"]))
+			var b_pop := "+%d  +%s×" % [base_chips, Scorer.format_mult(base_mult)] if base_mult > 0.01 else "+%d" % base_chips
+			cascade.append({
+				"face": face,
+				"cells": base_cells,
+				"chips": base_chips,
+				"mult": base_mult,
+				"color": Color("#F9CA24"),
+				"popup": b_pop,
+				"font_size": 18,
+				"banner": "%s (%s)!" % [base_title, face_name],
+				"scale": 1.16,
+				"shake": p_shake,
+				"shake_decay": p_decay,
+			})
+			for ei in range(k):
+				var step_m := Scorer._round_tenth(Scorer.EXTRA_CELL_MULT * float(ei + 1))
+				var step_m_str := Scorer.format_mult(step_m)
+				cascade.append({
+					"face": face,
+					"cells": [int(extras[ei])],
+					"chips": Scorer.EXTRA_CELL_CHIPS,
+					"mult": step_m,
+					"color": Color("#FFD32A"),
+					"popup": "+%d  +%s×" % [Scorer.EXTRA_CELL_CHIPS, step_m_str],
+					"font_size": 16,
+					"banner": "Доп. клетка (%s) +%s×" % [face_name, step_m_str],
+					"scale": 1.15,
+					"shake": 0.0,
+				})
 
-		running_chips += int(p["chips"])
-		score_step_updated.emit(running_chips, running_mult, "Пары (+%d)" % p["chips"])
-		if not fast_mode:
-			await get_tree().create_timer(0.06).timeout
+	# 3. Pairs
+	for p in eval_result.get("pair_patterns", []):
+		var p_chips := int(p["chips"])
+		var p_mult := float(p.get("mult", 0.0))
+		var pop_str := "+%d  +%s×" % [p_chips, Scorer.format_mult(p_mult)] if p_mult > 0.01 else "+%d" % p_chips
+		cascade.append({
+			"face": int(p["face"]),
+			"cells": p["cells"],
+			"chips": p_chips,
+			"mult": p_mult,
+			"color": Color("#70A1FF"),
+			"popup": pop_str,
+			"font_size": 16,
+			"banner": "Пара (%s) +%d" % [String(p["face_name"]), p_chips],
+			"scale": 1.12,
+			"shake": 0.0,
+		})
 
-	if not pair_list.is_empty() and not fast_mode:
-		await get_tree().create_timer(0.06).timeout
-
-	# Stage 4: Active special stickers (Rook, Bishop, Lightning)
-	var sticker_bonuses: Array = eval_result.get("sticker_bonuses", [])
-	for sb in sticker_bonuses:
-		var face: int = sb["face"]
-		var face_cells: Array = sb["cells"]
+	# 4. Active special stickers (Rook, Bishop, Doublet, Lightning)
+	for sb in eval_result.get("sticker_bonuses", []):
 		var sid := String(sb.get("id", StickerManager.ID_LIGHTNING))
 		var pulse_col := Color("#FFE600")
 		var icon_txt := "⚡"
@@ -1218,24 +1298,77 @@ func play_score_wave(eval_result: Dictionary, fast_mode: bool = false) -> void:
 		elif sid == StickerManager.ID_DOUBLET:
 			pulse_col = Color("#F9CA24")
 			icon_txt = "🎲"
+		var sb_chips := int(sb["chips"])
+		var sb_mult := float(sb.get("mult", 0.0))
+		var sb_pop := "+%d  +%s× %s" % [sb_chips, Scorer.format_mult(sb_mult), icon_txt] if sb_mult > 0.01 else "+%d %s" % [sb_chips, icon_txt]
+		cascade.append({
+			"face": int(sb["face"]),
+			"cells": sb["cells"],
+			"chips": sb_chips,
+			"mult": sb_mult,
+			"color": pulse_col,
+			"popup": sb_pop,
+			"font_size": 19,
+			"banner": "%s %s (%s)!" % [icon_txt, String(sb["label"]), String(sb["face_name"])],
+			"scale": 1.15,
+			"shake": 7.5 if sid == StickerManager.ID_LIGHTNING else 4.0,
+			"shake_decay": 10.5,
+		})
 
-		var center := _get_cells_centroid_iso(face, face_cells)
-		_pulse_pattern_cells(face, face_cells, Color(pulse_col, 0.85), 0.20, 1.12)
-		var mult_val := float(sb.get("mult", 0.0))
-		if mult_val > 0.01:
-			_spawn_score_popup(center, "+%d ×+%s %s" % [int(sb["chips"]), Scorer.format_mult(mult_val), icon_txt], pulse_col, 19)
-			running_mult = snappedf(running_mult + mult_val, 0.1)
-		else:
-			_spawn_score_popup(center, "+%d %s" % [int(sb["chips"]), icon_txt], pulse_col, 19)
-		running_chips += int(sb["chips"])
-		score_step_updated.emit(running_chips, running_mult, "%s %s (%s)!" % [icon_txt, sb["label"], sb["face_name"]])
-		shake_requested.emit(7.5 if sid == StickerManager.ID_LIGHTNING else 4.0, 10.5)
-		if not fast_mode:
-			await get_tree().create_timer(0.18).timeout
+	var n := cascade.size()
+	var step_delay := 0.17 if n <= 4 else (0.145 if n <= 7 else clampf(1.05 / float(n), 0.085, 0.13))
+	var running_chips := 0
+	var running_mult: float = Scorer.BASE_MULT
 
-	if not fast_mode:
-		await get_tree().create_timer(0.14).timeout
+	for step in cascade:
+		if _score_wave_cancelled:
+			_is_animating = false
+			return
+		var face: int = int(step["face"])
+		var cells: Array = step["cells"]
+		running_chips += int(step["chips"])
+		running_mult = Scorer._round_tenth(running_mult + float(step["mult"]))
+
+		var glow_col: Color = step["color"]
+		_pulse_pattern_cells(face, cells, Color(glow_col, 0.88), 0.25, float(step.get("scale", 1.15)))
+		if not _score_wave_skip:
+			var center := _get_cells_centroid_iso(face, cells)
+			_spawn_cascade_popup(center, step)
+			var sh := float(step.get("shake", 0.0))
+			if sh > 0.0:
+				shake_requested.emit(sh, float(step.get("shake_decay", 10.5)))
+
+		score_step_updated.emit(running_chips, running_mult, String(step["banner"]))
+		if not _score_wave_skip:
+			await _wait_skippable(step_delay)
+
+	if _score_wave_cancelled:
+		_is_animating = false
+		return
+
+	var final_chips: int = int(eval_result.get("total_chips", running_chips))
+	var final_mult: float = float(eval_result.get("total_mult", running_mult))
+	if final_chips != running_chips or absf(final_mult - running_mult) > 0.01:
+		score_step_updated.emit(final_chips, final_mult, "")
+
+	if not cascade.is_empty() and not _score_wave_skip:
+		await _wait_skippable(0.12)
 	_is_animating = false
+
+
+func play_bomb_ticks(decremented: Array) -> void:
+	for item in decremented:
+		if String(item.get("id", "")) != StickerManager.ID_BOMB:
+			continue
+		var rem := int(item.get("timer", 0))
+		if rem <= 0:
+			continue
+		var bf := int(item.get("face", -1))
+		var bi := int(item.get("index", -1))
+		if bf in CubeLogic.VISIBLE_FACES and bi >= 0 and bi < CubeLogic.CELLS_PER_FACE:
+			var sc := _get_cells_centroid_iso(bf, [bi])
+			_pulse_pattern_cells(bf, [bi], Color("#FF9F43", 0.72), 0.0, 1.12)
+			_spawn_score_popup(sc, "💣 %d" % rem, Color("#FFD32A"), 15)
 
 
 func play_lightning_discharge(discharge_info: Dictionary) -> void:
@@ -1250,6 +1383,7 @@ func play_lightning_discharge(discharge_info: Dictionary) -> void:
 		if src_face in CubeLogic.VISIBLE_FACES:
 			var c := _get_cells_centroid_iso(src_face, [src_idx])
 			_pulse_pattern_cells(src_face, [src_idx], Color("#FF4757", 0.90), 0.0, 1.18)
+			_spawn_retro_sparkles(c, Color("#FFE600"), 6, 28.0)
 			_spawn_score_popup(c, "⚡ РАЗРЯД!", Color("#FF6B6B"), 18)
 		for t in trig.get("targets", []):
 			var tf: int = t["face"]
@@ -1257,6 +1391,7 @@ func play_lightning_discharge(discharge_info: Dictionary) -> void:
 			if tf in CubeLogic.VISIBLE_FACES:
 				var tc := _get_cells_centroid_iso(tf, [ti])
 				_pulse_pattern_cells(tf, [ti], Color("#FF1744", 0.85), 0.0, 1.14)
+				_spawn_retro_sparkles(tc, Color("#FF9F43"), 3, 18.0)
 				_spawn_score_popup(tc, "× СРЫВ", Color("#FF4757"), 14)
 	await get_tree().create_timer(0.32).timeout
 	clear_highlights()
@@ -1268,6 +1403,7 @@ func play_bomb_explosion(explosion_info: Dictionary) -> void:
 	if explosions.is_empty():
 		return
 	_is_animating = true
+	_score_wave_cancelled = false
 	shake_requested.emit(14.0, 8.0)
 	for expl in explosions:
 		var src_face: int = int(expl["face"])
@@ -1275,8 +1411,13 @@ func play_bomb_explosion(explosion_info: Dictionary) -> void:
 		if src_face in CubeLogic.VISIBLE_FACES:
 			var sc := _get_cells_centroid_iso(src_face, [src_idx])
 			_pulse_pattern_cells(src_face, [src_idx], Color("#FF9F43", 0.96), 0.0, 1.24)
-			_spawn_score_popup(sc, "💥 БУМ! (+5×5)", Color("#FF9F43"), 19)
+			_spawn_retro_sparkles(sc, Color("#FF9F43"), 7, 34.0)
+			_spawn_score_popup(sc, "💥 БУМ! (+5)", Color("#FF9F43"), 19)
+		await _wait_skippable(0.08)
 		for t in expl.get("targets", []):
+			if _score_wave_cancelled:
+				_is_animating = false
+				return
 			var tf: int = int(t["face"])
 			var ti: int = int(t["index"])
 			if tf == src_face and ti == src_idx:
@@ -1284,10 +1425,58 @@ func play_bomb_explosion(explosion_info: Dictionary) -> void:
 			if tf in CubeLogic.VISIBLE_FACES:
 				var tc := _get_cells_centroid_iso(tf, [ti])
 				_pulse_pattern_cells(tf, [ti], Color("#FF6B6B", 0.92), 0.0, 1.18)
+				_spawn_retro_sparkles(tc, Color("#FFD32A"), 4, 22.0)
 				_spawn_score_popup(tc, "+5 🔥", Color("#FFD32A"), 15)
-	await get_tree().create_timer(0.42).timeout
+			await _wait_skippable(0.05)
+	await _wait_skippable(0.24)
 	clear_highlights()
 	_is_animating = false
+
+
+func play_tweezers_swap(cube: CubeLogic, face: int, idx_a: int, idx_b: int, run_mgr: RunManager = null) -> void:
+	sync_from_cube(cube, run_mgr)
+	play_click_sound()
+	shake_requested.emit(3.5, 14.0)
+	if face in CubeLogic.VISIBLE_FACES:
+		var qa := _get_cells_centroid_iso(face, [idx_a])
+		var qb := _get_cells_centroid_iso(face, [idx_b])
+		_pulse_pattern_cells(face, [idx_a, idx_b], Color("#38BDF8", 0.92), 0.0, 1.20)
+		_spawn_retro_sparkles(qa, Color("#38BDF8"), 4, 22.0)
+		_spawn_retro_sparkles(qb, Color("#F9CA24"), 4, 22.0)
+		_spawn_score_popup((qa + qb) * 0.5, "🧲 ↔", Color("#74EBD5"), 17)
+
+
+func play_boss_phase_transition(new_phase: int) -> void:
+	var phase_col := Color("#A855F7") if new_phase == 2 else Color("#FF6B6B")
+	shake_requested.emit(9.0, 9.5)
+	_spawn_retro_sparkles(Vector2(0, -18), phase_col, 8, 52.0)
+	_spawn_retro_sparkles(Vector2(0, -18), Color("#F9CA24"), 5, 38.0)
+	_spawn_score_popup(Vector2(0, -48), "👑 ФАЗА %d/3!" % new_phase, Color("#FFE600"), 20)
+
+
+func _spawn_retro_sparkles(local_pos: Vector2, primary_col: Color, count: int = 6, radius: float = 28.0) -> void:
+	var use_external := (_external_popups_layer != null and is_instance_valid(_external_popups_layer))
+	var host: Node = _external_popups_layer if use_external else (_popups_layer as Node)
+	if host == null:
+		return
+	var base_origin := to_global(local_pos) if use_external else local_pos
+	for i in range(count):
+		var angle := (TAU * float(i) / maxf(1.0, float(count))) + randf_range(-0.28, 0.28)
+		var dist := radius * randf_range(0.55, 1.15)
+		var sz := randf_range(7.0, 11.5)
+		var fill_col := primary_col.lerp(Color("#FFF8E1"), 0.35 if (i % 2 == 0) else 0.12)
+		var sp := _RetroSparkleControl.new(sz, fill_col)
+		sp.position = base_origin - Vector2(sz, sz)
+		host.add_child(sp)
+		var dest := sp.position + Vector2(cos(angle) * dist, sin(angle) * dist - randf_range(6.0, 14.0))
+		var tw := create_tween()
+		tw.set_parallel(true)
+		tw.tween_property(sp, "position", dest, randf_range(0.32, 0.46)).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(sp, "rotation", randf_range(-0.9, 0.9), 0.42)
+		tw.tween_property(sp, "scale", Vector2(1.15, 1.15), 0.10).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(sp, "scale", Vector2(0.1, 0.1), 0.28).set_delay(0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.tween_property(sp, "modulate:a", 0.0, 0.20).set_delay(0.22)
+		tw.chain().tween_callback(sp.queue_free)
 
 
 func play_masochist_triggers(triggers: Array) -> void:
@@ -1341,15 +1530,106 @@ func set_popups_layer(layer: Control) -> void:
 	_external_popups_layer = layer
 
 
+func is_cube_dragging() -> bool:
+	return _swipe_active or _roll_drag_active
+
+
+func is_pointer_over_cube(global_pos: Vector2) -> bool:
+	if _is_unfolded or not is_visible_in_tree():
+		return false
+	var local_pos := to_local(global_pos)
+	if not _hit_test_iso(local_pos).is_empty():
+		return true
+	for face in CubeLogic.VISIBLE_FACES:
+		if _lock_badges.has(face):
+			var badge_pos := (_lock_badges[face] as Node2D).position
+			if local_pos.distance_to(badge_pos) <= LOCK_BADGE_RADIUS + 4.0:
+				return true
+	return false
+
+
+func _spawn_cascade_popup(local_pos: Vector2, step: Dictionary) -> void:
+	var chips_val := int(step.get("chips", 0))
+	var mult_val := float(step.get("mult", 0.0))
+	var font_sz := int(step.get("font_size", 18))
+	var glow_col: Color = step.get("color", Color("#45A6FF"))
+	var banner := String(step.get("banner", ""))
+	if chips_val <= 0 and mult_val <= 0.01:
+		_spawn_score_popup(local_pos, String(step.get("popup", "")), glow_col, font_sz)
+		return
+
+	var box := HBoxContainer.new()
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 5)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.custom_minimum_size = Vector2(180, 32)
+	box.size = Vector2(180, 32)
+	box.pivot_offset = Vector2(90, 16)
+	box.scale = Vector2(0.7, 0.7)
+
+	# Detect sticker glyph prefix for rook / bishop / doublet / lightning
+	var glyph := ""
+	for g in ["♜", "♝", "🎲", "⚡"]:
+		if banner.begins_with(g):
+			glyph = g
+			break
+	if glyph != "":
+		var g_lbl := Label.new()
+		g_lbl.text = glyph
+		g_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		g_lbl.add_theme_font_override("font", VintageTheme.get_cartoon_number_font())
+		g_lbl.add_theme_font_size_override("font_size", font_sz)
+		g_lbl.add_theme_color_override("font_color", glow_col)
+		g_lbl.add_theme_color_override("font_shadow_color", Color("#0C0805", 0.94))
+		g_lbl.add_theme_constant_override("shadow_offset_x", 2)
+		g_lbl.add_theme_constant_override("shadow_offset_y", 2)
+		box.add_child(g_lbl)
+
+	if chips_val > 0:
+		var c_lbl := Label.new()
+		c_lbl.text = "+%d" % chips_val
+		c_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		VintageTheme.style_chip_label(c_lbl, true, 0)
+		c_lbl.add_theme_font_size_override("font_size", font_sz + 1)
+		box.add_child(c_lbl)
+
+	if mult_val > 0.01:
+		var m_lbl := Label.new()
+		m_lbl.text = "+%s×" % Scorer.format_mult(mult_val)
+		m_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		VintageTheme.style_mult_label(m_lbl, true, 0)
+		m_lbl.add_theme_font_size_override("font_size", font_sz + 1)
+		box.add_child(m_lbl)
+
+	if _external_popups_layer != null and is_instance_valid(_external_popups_layer):
+		box.position = to_global(local_pos) - Vector2(90, 19)
+		_external_popups_layer.add_child(box)
+	else:
+		box.position = local_pos - Vector2(90, 19)
+		_popups_layer.add_child(box)
+
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(box, "scale", Vector2(1.12, 1.12), 0.09).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(box, "scale", Vector2.ONE, 0.14).set_delay(0.09)
+	tw.tween_property(box, "position:y", box.position.y - 26.0, 0.44).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(box, "modulate:a", 0.0, 0.18).set_delay(0.28)
+	tw.chain().tween_callback(box.queue_free)
+
+
 func _spawn_score_popup(local_pos: Vector2, text: String, color: Color, font_size: int) -> void:
 	var lbl := Label.new()
 	lbl.text = text
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lbl.add_theme_font_override("font", VintageTheme.get_cartoon_number_font())
 	lbl.add_theme_font_size_override("font_size", font_size)
 	lbl.add_theme_color_override("font_color", color)
-	lbl.add_theme_color_override("font_outline_color", Color("#080D14"))
-	lbl.add_theme_constant_override("outline_size", 5)
+	lbl.add_theme_color_override("font_shadow_color", Color("#0C0805", 0.94))
+	lbl.add_theme_constant_override("shadow_offset_x", 2)
+	lbl.add_theme_constant_override("shadow_offset_y", 2)
+	lbl.add_theme_constant_override("shadow_offset_x", 1)
+	lbl.add_theme_constant_override("shadow_offset_y", 2)
 	lbl.size = Vector2(140, 30)
 	lbl.pivot_offset = Vector2(70, 15)
 	lbl.scale = Vector2(0.7, 0.7)
@@ -1403,49 +1683,22 @@ func _unhandled_input(event: InputEvent) -> void:
 					return
 		return
 
-	# Cube sticker sell-pick mode (from open Shop): hover previews sell price; LMB sells; RMB/Esc returns.
-	if _sell_pick_active:
-		if _is_animating:
-			return
-		if event is InputEventKey and event.pressed and not event.echo:
-			if (event as InputEventKey).keycode == Key.KEY_ESCAPE:
-				set_cube_sell_mode(false)
-				sticker_sell_cancelled.emit()
-				get_viewport().set_input_as_handled()
-				return
-		if event is InputEventMouseMotion:
-			var mm_sell := event as InputEventMouseMotion
-			_update_sell_hover(to_local(mm_sell.position), mm_sell.position)
-			return
-		if event is InputEventMouseButton:
-			var mb_sell := event as InputEventMouseButton
-			var local_sell := to_local(mb_sell.position)
-			if mb_sell.button_index == MOUSE_BUTTON_RIGHT and mb_sell.pressed:
-				set_cube_sell_mode(false)
-				sticker_sell_cancelled.emit()
-				get_viewport().set_input_as_handled()
-				return
-			if mb_sell.button_index == MOUSE_BUTTON_LEFT and mb_sell.pressed and not _is_unfolded:
-				var hit_sell := _hit_test_iso(local_sell)
-				if not hit_sell.is_empty():
-					var sf := int(hit_sell["face"])
-					var sidx := int(hit_sell["index"])
-					var sflat := sf * 9 + sidx
-					if sflat >= 0 and sflat < _stickers_cache.size() and not _stickers_cache[sflat].is_empty():
-						sticker_sell_cell_requested.emit(sf, sidx)
-						get_viewport().set_input_as_handled()
-						return
-		return
-
-	# Workshop pick mode (Plate, Corner 3x1, Scraper): allows free RMB / WASD cube rotation + LMB apply; Esc cancels.
+	# Workshop pick mode (Plate, Corner 3x1, Scraper, Magnetic Tweezers):
+	# allows free RMB / WASD cube rotation + LMB apply; RMB click or Esc cancels Tweezers selection or tool mode.
 	if _workshop_mode != "":
 		if _is_animating:
 			return
 		if event is InputEventKey and event.pressed and not event.echo:
 			var key_w := event as InputEventKey
 			if key_w.keycode == Key.KEY_ESCAPE:
-				set_workshop_pick_mode(false)
-				workshop_pick_cancelled.emit()
+				if _workshop_mode == RunManager.WORKSHOP_TWEEZERS and _tweezers_first_face >= 0:
+					_tweezers_first_face = -1
+					_tweezers_first_idx = -1
+					_update_workshop_hover(get_local_mouse_position(), get_global_mouse_position())
+					_cube_3d_canvas.queue_redraw()
+				else:
+					set_workshop_pick_mode(false)
+					workshop_pick_cancelled.emit()
 				get_viewport().set_input_as_handled()
 				return
 			if not _is_unfolded and _try_handle_keyboard_roll(key_w):
@@ -1470,11 +1723,24 @@ func _unhandled_input(event: InputEvent) -> void:
 			var mb_w := event as InputEventMouseButton
 			var local_wb := to_local(mb_w.position)
 			if mb_w.button_index == MOUSE_BUTTON_RIGHT:
+				if _workshop_mode == RunManager.WORKSHOP_TWEEZERS and _tweezers_first_face >= 0:
+					if mb_w.pressed:
+						_tweezers_first_face = -1
+						_tweezers_first_idx = -1
+						_roll_drag_active = false
+						_update_workshop_hover(local_wb, mb_w.position)
+						_cube_3d_canvas.queue_redraw()
+					get_viewport().set_input_as_handled()
+					return
 				if mb_w.pressed:
 					_roll_drag_active = true
 					_roll_drag_start = local_wb
 				else:
+					var was_short_rmb := _roll_drag_active and local_wb.distance_to(_roll_drag_start) < 8.0
 					_roll_drag_active = false
+					if was_short_rmb:
+						set_workshop_pick_mode(false)
+						workshop_pick_cancelled.emit()
 				get_viewport().set_input_as_handled()
 				return
 			if mb_w.button_index == MOUSE_BUTTON_LEFT and mb_w.pressed and not _is_unfolded:
@@ -1482,7 +1748,31 @@ func _unhandled_input(event: InputEvent) -> void:
 				if not hit_w.is_empty():
 					var wf := int(hit_w["face"])
 					var widx := int(hit_w["index"])
-					if _is_workshop_cell_valid(wf, widx):
+					if _workshop_mode == RunManager.WORKSHOP_TWEEZERS:
+						if _tweezers_first_face < 0:
+							_tweezers_first_face = wf
+							_tweezers_first_idx = widx
+							play_click_sound()
+							_update_workshop_hover(local_wb, mb_w.position)
+							_cube_3d_canvas.queue_redraw()
+							get_viewport().set_input_as_handled()
+							return
+						elif wf == _tweezers_first_face and widx == _tweezers_first_idx:
+							_tweezers_first_face = -1
+							_tweezers_first_idx = -1
+							_update_workshop_hover(local_wb, mb_w.position)
+							_cube_3d_canvas.queue_redraw()
+							get_viewport().set_input_as_handled()
+							return
+						elif CubeLogic.are_cells_orthogonal_neighbors_on_face(_tweezers_first_face, _tweezers_first_idx, wf, widx):
+							tweezers_swap_requested.emit(_tweezers_first_face, _tweezers_first_idx, widx)
+							get_viewport().set_input_as_handled()
+							return
+						else:
+							play_click_sound()
+							get_viewport().set_input_as_handled()
+							return
+					elif _is_workshop_cell_valid(wf, widx):
 						workshop_cell_requested.emit(_workshop_mode, wf, widx)
 						get_viewport().set_input_as_handled()
 						return
@@ -1604,7 +1894,7 @@ func _update_passive_cell_hover(local_pos: Vector2, screen_pos: Vector2) -> void
 		var sell_price := StickerManager.get_sticker_sell_price(st)
 		lines.append("«%s» [%s] • %s" % [String(def.get("name", "Наклейка")), String(rarity_meta.get("label", "Обычная")), dur_txt])
 		lines.append(String(def.get("short_desc", "")))
-		var sell_line := "💰 Продажа: %d мон. (в магазине)" % sell_price
+		var sell_line := "💰 Продажа через Скребок: %d мон." % sell_price
 		if sid == StickerManager.ID_MASOCHIST:
 			sell_line += " + 1 «Перемешать»"
 		lines.append(sell_line)
@@ -1913,8 +2203,6 @@ func _draw_cube_3d(canvas: CanvasItem) -> void:
 
 	if _aim_active and not has_active_angle:
 		_draw_aim_overlays_3d(canvas)
-	elif _sell_pick_active and not has_active_angle:
-		_draw_sell_pick_overlays_3d(canvas)
 	elif _workshop_mode != "" and not has_active_angle:
 		_draw_workshop_overlays_3d(canvas)
 
@@ -1945,17 +2233,17 @@ func _emit_cubie_polys(cx: int, cy: int, cz: int, axis_vec: Vector3, angle: floa
 		var p_proj := _project_quad_3d(p_quad)
 		var p_shade := 0.80 + 0.24 * shade
 		var plastic_col := Color(
-			PLASTIC_OUTER_COLOR.r * p_shade + 0.028 * rim,
-			PLASTIC_OUTER_COLOR.g * p_shade + 0.048 * rim,
-			PLASTIC_OUTER_COLOR.b * p_shade + 0.075 * rim,
+			PLASTIC_OUTER_COLOR.r * p_shade + 0.055 * rim,
+			PLASTIC_OUTER_COLOR.g * p_shade + 0.044 * rim,
+			PLASTIC_OUTER_COLOR.b * p_shade + 0.028 * rim,
 			1.0
 		)
 		var plastic_bevels := _build_quad_bevel_edges(
 			p_proj["pts"],
-			Color(0.62, 0.80, 0.98, 0.08 + 0.14 * rim),
-			Color(0.02, 0.03, 0.05, 0.52),
+			Color(0.92, 0.82, 0.64, 0.12 + 0.16 * rim),
+			Color(0.05, 0.03, 0.02, 0.62),
 			1.2,
-			1.6
+			1.8
 		)
 		out.append({
 			"pts": p_proj["pts"],
@@ -1972,19 +2260,20 @@ func _emit_cubie_polys(cx: int, cy: int, cz: int, axis_vec: Vector3, angle: floa
 		# 2. Colored sticker inset by STICKER_MARGIN (~0.06) with chamfer bevel & clearcoat gloss
 		var flat_idx := face * 9 + cell_idx
 		var color_id := _cells_cache[flat_idx]
+		var is_empty_cell := (color_id == CubeLogic.COLOR_EMPTY)
 		var is_blind := (_blind_spot_face == face and not _blind_spot_revealed)
-		var is_debuffed := (not is_blind and _debuffed_color >= 0 and color_id == _debuffed_color)
+		var is_debuffed := (not is_blind and not is_empty_cell and _debuffed_color >= 0 and color_id == _debuffed_color)
 		var base_col := CubeLogic.get_color(color_id)
 		if is_blind:
 			base_col = Color("#182433")
-		elif _monochrome_mode:
+		elif _monochrome_mode and not is_empty_cell:
 			base_col = _to_monochrome(base_col)
-		var lit_r := base_col.r * shade + 0.045 * rim
-		var lit_g := base_col.g * shade + 0.085 * rim
-		var lit_b := base_col.b * shade + 0.135 * rim
+		var lit_r := base_col.r * shade + (0.022 if is_empty_cell else 0.065) * rim
+		var lit_g := base_col.g * shade + (0.018 if is_empty_cell else 0.056) * rim
+		var lit_b := base_col.b * shade + (0.012 if is_empty_cell else 0.042) * rim
 		var sticker_col := Color(clampf(lit_r, 0.0, 1.0), clampf(lit_g, 0.0, 1.0), clampf(lit_b, 0.0, 1.0), 1.0)
-		if spec_val > 0.005:
-			sticker_col = sticker_col.lerp(Color("#FFFDF7"), clampf(spec_val * 0.24, 0.0, 0.26))
+		if not is_empty_cell and spec_val > 0.005:
+			sticker_col = sticker_col.lerp(Color("#FFF6DF"), clampf(spec_val * 0.26, 0.0, 0.28))
 		if is_debuffed:
 			sticker_col = sticker_col.lerp(Color("#4E5663"), 0.56)
 
@@ -1993,7 +2282,7 @@ func _emit_cubie_polys(cx: int, cy: int, cz: int, axis_vec: Vector3, angle: floa
 			glow_col = _rot_highlight_color
 
 		var is_color_hover := (_hover_color_filter >= 0 and not _is_animating and not _rot_active and not is_sticker_aim_active())
-		var matches_color_hover := (is_color_hover and not is_blind and color_id == _hover_color_filter)
+		var matches_color_hover := (is_color_hover and not is_blind and not is_empty_cell and color_id == _hover_color_filter)
 		if is_color_hover and not matches_color_hover:
 			sticker_col = sticker_col.darkened(0.36)
 		elif matches_color_hover and glow_col.a <= 0.01:
@@ -2011,21 +2300,21 @@ func _emit_cubie_polys(cx: int, cy: int, cz: int, axis_vec: Vector3, angle: floa
 		var s_proj := _project_quad_3d(s_quad)
 		var s_pts: PackedVector2Array = s_proj["pts"]
 
-		# Chamfer outer bevel stays slightly deeper, inner plateau stays glossy & clearcoated.
-		var bevel_base_col := sticker_col.darkened(0.16)
-		var sticker_edge := Color(glow_col.r, glow_col.g, glow_col.b, minf(1.0, glow_col.a + 0.15)) if glow_col.a > 0.05 else (Color("#9B3A44", 0.65) if is_debuffed else (Color("#48DBFB", 0.42) if is_blind else Color(0.04, 0.06, 0.10, 0.42)))
-		var sticker_edge_w := 2.4 if matches_color_hover else (2.2 if glow_col.a > 0.05 else 1.15)
+		# Chamfer outer bevel stays slightly deeper, inner plateau stays glossy & clearcoated with 1930s ink bevels.
+		var bevel_base_col := sticker_col.darkened(0.25 if is_empty_cell else 0.17)
+		var sticker_edge := Color(glow_col.r, glow_col.g, glow_col.b, minf(1.0, glow_col.a + 0.15)) if glow_col.a > 0.05 else (Color("#9B3A44", 0.72) if is_debuffed else (Color("#D4A44A", 0.48) if is_blind else (Color("#2E261F", 0.65) if is_empty_cell else Color(0.11, 0.07, 0.04, 0.78))))
+		var sticker_edge_w := 2.4 if matches_color_hover else (2.2 if glow_col.a > 0.05 else 1.55)
 		var inner_pts := _inset_quad_points(s_pts, 0.85, Vector2(0.35, 0.55))
 		var sheen_pts := _build_specular_sheen_poly(inner_pts)
-		var sheen_alpha := clampf(0.07 + 0.24 * spec_val, 0.05, 0.34)
+		var sheen_alpha := 0.0 if is_empty_cell else clampf(0.08 + 0.26 * spec_val, 0.06, 0.36)
 		if is_debuffed or is_blind or (is_color_hover and not matches_color_hover):
 			sheen_alpha *= 0.30
 		var bevel_edges := _build_quad_bevel_edges(
 			s_pts,
-			Color(1.0, 0.99, 0.96, clampf(0.24 + 0.36 * spec_val, 0.18, 0.58)),
-			Color(0.03, 0.04, 0.07, 0.34),
+			Color(0.30, 0.26, 0.22, 0.20) if is_empty_cell else Color(1.0, 0.96, 0.85, clampf(0.26 + 0.36 * spec_val, 0.20, 0.58)),
+			Color(0.09, 0.05, 0.03, 0.48),
 			1.5,
-			1.9
+			2.0
 		)
 
 		var sticker_item := {
@@ -2638,32 +2927,6 @@ func _draw_aim_overlays_3d(canvas: CanvasItem) -> void:
 				_draw_red_cross_badge(canvas, marker_pos, has_existing, pulse)
 
 
-func _draw_sell_pick_overlays_3d(canvas: CanvasItem) -> void:
-	var pulse := 0.55 + 0.45 * sin(_aim_pulse_time)
-	var font := ThemeDB.fallback_font
-	for f in CubeLogic.VISIBLE_FACES:
-		for i in range(CubeLogic.CELLS_PER_FACE):
-			var flat_idx := f * 9 + i
-			if flat_idx >= _stickers_cache.size() or _stickers_cache[flat_idx].is_empty():
-				continue
-			var q := _get_iso_sticker_quad(f, floori(float(i) / 3.0), i % 3, STICKER_MARGIN)
-			var q_closed := PackedVector2Array([q[0], q[1], q[2], q[3], q[0]])
-			var is_hovered := (f == _sell_hover_face and i == _sell_hover_idx)
-			var fill_c := Color("#F9CA24", 0.36 + 0.18 * pulse) if is_hovered else Color("#F9CA24", 0.16 + 0.08 * pulse)
-			var rim_c := Color("#FFF3B0") if is_hovered else Color("#F9CA24", 0.85)
-			canvas.draw_colored_polygon(q, fill_c)
-			canvas.draw_polyline(q_closed, rim_c, 4.0 if is_hovered else 2.6, true)
-			if font != null:
-				var sell_p := StickerManager.get_sticker_sell_price(_stickers_cache[flat_idx])
-				var center := (q[0] + q[1] + q[2] + q[3]) * 0.25
-				var pill_c := center + Vector2(0, -13)
-				var txt := "+%d" % sell_p
-				canvas.draw_circle(pill_c, 9.5, Color("#181204", 0.92))
-				canvas.draw_arc(pill_c, 9.5, 0.0, TAU, 16, rim_c, 1.5, true)
-				var ts := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER, -1, 10)
-				canvas.draw_string(font, pill_c + Vector2(-ts.x * 0.5, ts.y * 0.34), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("#F9CA24"))
-
-
 func _try_handle_keyboard_roll(key_ev: InputEventKey) -> bool:
 	match key_ev.keycode:
 		Key.KEY_W, Key.KEY_UP:
@@ -2716,16 +2979,60 @@ func _draw_workshop_overlays_3d(canvas: CanvasItem) -> void:
 						canvas.draw_colored_polygon(qc, Color(target_col, 0.62 + 0.18 * pulse))
 						canvas.draw_polyline(qc_closed, Color("#FFFFFF", 0.95), 3.8, true)
 		RunManager.WORKSHOP_SCRAPER:
+			var font := ThemeDB.fallback_font
 			for f in CubeLogic.VISIBLE_FACES:
 				for ci in range(CubeLogic.CELLS_PER_FACE):
 					var flat_idx := f * 9 + ci
-					if flat_idx >= _stickers_cache.size() or _stickers_cache[flat_idx].is_empty():
+					var has_st := flat_idx < _stickers_cache.size() and not _stickers_cache[flat_idx].is_empty()
+					var cell_col := _cells_cache[flat_idx] if flat_idx < _cells_cache.size() else CubeLogic.COLOR_EMPTY
+					if not has_st and cell_col == CubeLogic.COLOR_EMPTY:
 						continue
 					var qs := _get_iso_sticker_quad(f, floori(float(ci) / 3.0), ci % 3, STICKER_MARGIN)
 					var qs_closed := PackedVector2Array([qs[0], qs[1], qs[2], qs[3], qs[0]])
 					var is_h := (f == _workshop_hover_face and ci == _workshop_hover_idx)
-					canvas.draw_colored_polygon(qs, Color("#74EBD5", 0.34 + 0.18 * pulse) if is_h else Color("#FF9F43", 0.14 + 0.06 * pulse))
-					canvas.draw_polyline(qs_closed, Color("#FFFFFF") if is_h else Color("#FF9F43", 0.85), 3.8 if is_h else 2.2, true)
+					if has_st:
+						canvas.draw_colored_polygon(qs, Color("#F9CA24", 0.34 + 0.18 * pulse) if is_h else Color("#FF9F43", 0.14 + 0.06 * pulse))
+						canvas.draw_polyline(qs_closed, Color("#FFFFFF") if is_h else Color("#F9CA24", 0.85), 3.8 if is_h else 2.2, true)
+						if font != null and is_h:
+							var sell_p := StickerManager.get_sticker_sell_price(_stickers_cache[flat_idx])
+							var center := (qs[0] + qs[1] + qs[2] + qs[3]) * 0.25
+							var pill_c := center + Vector2(0, -13)
+							var txt := "+%d" % sell_p
+							canvas.draw_circle(pill_c, 9.5, Color("#181204", 0.92))
+							canvas.draw_arc(pill_c, 9.5, 0.0, TAU, 16, Color("#F9CA24"), 1.5, true)
+							var ts := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER, -1, 10)
+							canvas.draw_string(font, pill_c + Vector2(-ts.x * 0.5, ts.y * 0.34), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("#F9CA24"))
+					elif is_h:
+						canvas.draw_colored_polygon(qs, Color("#0E1014", 0.65 + 0.15 * pulse))
+						canvas.draw_polyline(qs_closed, Color("#74EBD5", 0.95), 3.6, true)
+						canvas.draw_line(qs[0].lerp(qs[2], 0.22), qs[2].lerp(qs[0], 0.22), Color("#FF9F43", 0.90), 2.4, true)
+		RunManager.WORKSHOP_TWEEZERS:
+			if _tweezers_first_face < 0:
+				if _workshop_hover_face in CubeLogic.VISIBLE_FACES and _workshop_hover_idx >= 0:
+					var qt := _get_iso_sticker_quad(_workshop_hover_face, floori(float(_workshop_hover_idx) / 3.0), _workshop_hover_idx % 3, STICKER_MARGIN)
+					var qt_closed := PackedVector2Array([qt[0], qt[1], qt[2], qt[3], qt[0]])
+					canvas.draw_colored_polygon(qt, Color("#38BDF8", 0.34 + 0.16 * pulse))
+					canvas.draw_polyline(qt_closed, Color("#74EBD5", 0.96), 3.6, true)
+			else:
+				if _tweezers_first_face in CubeLogic.VISIBLE_FACES:
+					var q1 := _get_iso_sticker_quad(_tweezers_first_face, floori(float(_tweezers_first_idx) / 3.0), _tweezers_first_idx % 3, STICKER_MARGIN)
+					var q1_closed := PackedVector2Array([q1[0], q1[1], q1[2], q1[3], q1[0]])
+					var c1 := (q1[0] + q1[1] + q1[2] + q1[3]) * 0.25
+					canvas.draw_colored_polygon(q1, Color("#38BDF8", 0.44 + 0.20 * pulse))
+					canvas.draw_polyline(q1_closed, Color("#FFE600", 0.98), 4.0, true)
+					canvas.draw_circle(c1, 6.0, Color("#101A24", 0.85))
+					canvas.draw_arc(c1, 6.0, 0.0, TAU, 16, Color("#74EBD5"), 1.8, true)
+
+					var neighbors := CubeLogic.get_orthogonal_neighbors_on_face(_tweezers_first_face, _tweezers_first_idx)
+					for nb_idx in neighbors:
+						var qn := _get_iso_sticker_quad(_tweezers_first_face, floori(float(nb_idx) / 3.0), nb_idx % 3, STICKER_MARGIN)
+						var qn_closed := PackedVector2Array([qn[0], qn[1], qn[2], qn[3], qn[0]])
+						var cn := (qn[0] + qn[1] + qn[2] + qn[3]) * 0.25
+						var is_nb_h := (_workshop_hover_face == _tweezers_first_face and _workshop_hover_idx == nb_idx)
+						canvas.draw_colored_polygon(qn, Color("#74EBD5", 0.48 + 0.18 * pulse) if is_nb_h else Color("#38BDF8", 0.20 + 0.10 * pulse))
+						canvas.draw_polyline(qn_closed, Color("#FFFFFF", 0.98) if is_nb_h else Color("#74EBD5", 0.86), 3.6 if is_nb_h else 2.2, true)
+						var line_col := Color("#FFE600", 0.95) if is_nb_h else Color("#74EBD5", 0.55)
+						canvas.draw_line(c1.lerp(cn, 0.28), cn.lerp(c1, 0.22), line_col, 2.6 if is_nb_h else 1.8, true)
 
 
 func _draw_red_cross_badge(canvas: CanvasItem, center: Vector2, bright: bool, pulse: float) -> void:
@@ -3104,7 +3411,7 @@ func _get_iso_sticker_quad(face: int, row: int, col: int, gap: float) -> PackedV
 func _get_net_face_center(face: int) -> Vector2:
 	var slot: Vector2 = NET_FACE_SLOTS[face]
 	var pitch := 3.0 * NET_CELL + NET_FACE_GAP
-	return Vector2((slot.x - 1.5) * pitch, (slot.y - 1.0) * pitch)
+	return Vector2((slot.x - 1.5) * pitch, (slot.y - 1.0) * pitch + NET_Y_OFFSET)
 
 
 func _get_net_sticker_quad(face: int, row: int, col: int) -> PackedVector2Array:
@@ -3149,3 +3456,34 @@ class _LockBadgeNode extends Node2D:
 			draw_arc(Vector2(0.0, -0.5), 3.2, PI, TAU, 12, icon_col, 1.8, true)
 		else:
 			draw_arc(Vector2(-1.2, -2.0), 3.2, PI, TAU * 0.92, 12, icon_col, 1.6, true)
+
+
+## Lightweight 1930s Rubber-Hose 4-point cartoon diamond sparkle particle.
+class _RetroSparkleControl extends Control:
+	var _r := 9.0
+	var _fill := Color("#FFF3C4")
+
+	func _init(r: float = 9.0, fill_col: Color = Color("#FFF3C4")) -> void:
+		_r = r
+		_fill = fill_col
+		custom_minimum_size = Vector2(r * 2.0, r * 2.0)
+		size = custom_minimum_size
+		pivot_offset = Vector2(r, r)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var ri := _r * 0.28
+		var ro := _r * 0.92
+		var pts := PackedVector2Array([
+			c + Vector2(0, -ro),
+			c + Vector2(ri, -ri),
+			c + Vector2(ro, 0),
+			c + Vector2(ri, ri),
+			c + Vector2(0, ro),
+			c + Vector2(-ri, ri),
+			c + Vector2(-ro, 0),
+			c + Vector2(-ri, -ri),
+		])
+		draw_colored_polygon(pts, _fill)
+		draw_polyline(pts + PackedVector2Array([pts[0]]), Color("#18100A"), 1.6, true)

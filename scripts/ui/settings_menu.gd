@@ -4,6 +4,10 @@ extends Control
 
 signal closed
 signal test_click_requested
+signal dev_give_sticker_requested(sticker_id: String)
+signal dev_give_tool_requested(tool_id: String)
+signal dev_pick_workshop_requested(tool_id: String, color_id: int)
+signal dev_cheat_action_requested(action_id: String)
 
 @onready var backdrop: ColorRect = $Backdrop
 @onready var card: PanelContainer = $Center/Card
@@ -28,6 +32,10 @@ signal test_click_requested
 
 @onready var shake_value_label: Label = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ShakeSection/Pad/ShakeBox/HeaderRow/ShakeValueLabel
 @onready var shake_slider: HSlider = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ShakeSection/Pad/ShakeBox/ShakeSlider
+@onready var vignette_toggle_btn: Button = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/VignetteSection/Pad/VignetteRow/VignetteToggleBtn
+@onready var dev_toggle_btn: Button = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/DevModeSection/Pad/DevRow/DevToggleBtn
+@onready var sections_scroll: ScrollContainer = $Center/Card/Pad/VBox/SectionsScroll
+@onready var sections_vbox: VBoxContainer = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox
 
 @onready var test_preview_slot: Control = $Center/Card/Pad/VBox/FooterRow/TestPreviewSlot
 @onready var test_btn: Button = $Center/Card/Pad/VBox/FooterRow/TestBtn
@@ -37,6 +45,10 @@ signal test_click_requested
 var _lube_icon: _LubeBottleIcon
 var _screw_icon: _ScrewdriverIcon
 var _mini_preview: _MiniLayerPreview
+var _dev_catalog_section: PanelContainer
+var _dev_feedback_lbl: Label
+var _dev_color_btns: Dictionary = {}
+var _dev_selected_color_id: int = -1 # -1 = random color
 var _syncing_ui := false
 
 
@@ -45,6 +57,7 @@ func _ready() -> void:
 	z_index = 200
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	_build_dev_catalog()
 	_apply_styles()
 	_build_custom_icons()
 	_connect_signals()
@@ -52,9 +65,10 @@ func _ready() -> void:
 
 
 func _apply_styles() -> void:
-	var card_style := _make_style(Color("#121C28"), Color("#F9CA24"), 3, 16, 12)
-	var section_style := _make_style(Color("#1A2838"), Color("#344E68"), 2, 10, 0)
+	var card_style := VintageTheme.make_style(VintageTheme.PARCHMENT, VintageTheme.INK, 3, 16, Vector2(5, 6), 1)
+	var section_style := VintageTheme.make_style(VintageTheme.PARCHMENT_INNER, VintageTheme.INK, 3, 10, Vector2(2, 3), 1)
 	card.add_theme_stylebox_override("panel", card_style)
+	VintageTheme.attach_cartoon_frame(card, true, true, 6.5)
 
 	for path in [
 		"Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/LubeSection",
@@ -62,13 +76,18 @@ func _apply_styles() -> void:
 		"Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ThresholdSection",
 		"Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/PixelationSection",
 		"Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ShakeSection",
+		"Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/VignetteSection",
+		"Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/DevModeSection",
 	]:
 		if has_node(path):
 			(get_node(path) as PanelContainer).add_theme_stylebox_override("panel", section_style)
 
-	_style_action_button(test_btn, Color("#1F4E78"), Color("#2969A3"), Color("#00A8FF"))
-	_style_action_button(defaults_btn, Color("#2C3A47"), Color("#3D4F61"), Color("#576574"))
-	_style_action_button(close_btn, Color("#1E8449"), Color("#27AE60"), Color("#2ED573"))
+	for slider in [lube_slider, threshold_slider, pixel_slider, shake_slider]:
+		VintageTheme.style_slider(slider)
+
+	_style_action_button(test_btn, VintageTheme.COBALT, VintageTheme.COBALT_LIGHT, VintageTheme.INK)
+	_style_action_button(defaults_btn, VintageTheme.UMBER, VintageTheme.UMBER_LIGHT, VintageTheme.INK)
+	_style_action_button(close_btn, VintageTheme.EMERALD, VintageTheme.EMERALD_LIGHT, VintageTheme.INK)
 
 	for tick_btn in [dry_btn, std_btn, slick_btn]:
 		_style_tick_button(tick_btn, false)
@@ -147,6 +166,20 @@ func _connect_signals() -> void:
 			sm.set_screen_shake_scale(val)
 	)
 
+	vignette_toggle_btn.pressed.connect(func() -> void:
+		if sm != null:
+			sm.set_vignette_enabled(not bool(sm.vignette_enabled))
+	)
+
+	dev_toggle_btn.pressed.connect(func() -> void:
+		if sm != null:
+			var next_on := not bool(sm.dev_mode_enabled)
+			sm.set_dev_mode_enabled(next_on)
+			if next_on and sections_scroll != null:
+				await get_tree().process_frame
+				sections_scroll.scroll_vertical = int(sections_scroll.get_v_scroll_bar().max_value)
+	)
+
 	test_btn.pressed.connect(func() -> void:
 		var dur := 0.14
 		var trans := Tween.TRANS_BACK
@@ -205,12 +238,16 @@ func _sync_from_manager() -> void:
 	var thresh := 45.0
 	var px := 1.0
 	var shake := 1.5
+	var vig_on := true
+	var dev_on := false
 	if sm != null:
 		spd = sm.turn_speed
 		preset = sm.tension_preset
 		thresh = sm.drag_threshold
 		px = sm.pixelation_scale
 		shake = sm.screen_shake_scale
+		vig_on = bool(sm.vignette_enabled)
+		dev_on = bool(sm.dev_mode_enabled)
 
 	_syncing_ui = true
 	lube_slider.value = clampf(0.67 - spd, 0.12, 0.55)
@@ -220,17 +257,17 @@ func _sync_from_manager() -> void:
 	pixel_slider.value = clampf(1.25 - px, 0.25, 1.0)
 	if px >= 0.999:
 		pixel_value_label.text = "Выкл"
-		pixel_value_label.add_theme_color_override("font_color", Color("#74EBD5"))
+		pixel_value_label.add_theme_color_override("font_color", VintageTheme.INK_EMERALD)
 	else:
 		pixel_value_label.text = "%.2f×" % px
-		pixel_value_label.add_theme_color_override("font_color", Color("#F9CA24"))
+		pixel_value_label.add_theme_color_override("font_color", VintageTheme.INK_GOLD)
 	shake_slider.value = clampf(shake, 0.0, 2.5)
 	if shake <= 0.001:
 		shake_value_label.text = "Выкл"
-		shake_value_label.add_theme_color_override("font_color", Color("#94A3B8"))
+		shake_value_label.add_theme_color_override("font_color", VintageTheme.INK_MUTED)
 	else:
 		shake_value_label.text = "%d%%" % int(round(shake * 100.0))
-		shake_value_label.add_theme_color_override("font_color", Color("#F9CA24"))
+		shake_value_label.add_theme_color_override("font_color", VintageTheme.INK_GOLD)
 	_syncing_ui = false
 
 	# Update lube bottle fill level (0.55 -> 0.0, 0.12 -> 1.0)
@@ -241,9 +278,26 @@ func _sync_from_manager() -> void:
 	_style_tick_button(std_btn, absf(spd - 0.35) <= 0.02)
 	_style_tick_button(slick_btn, absf(spd - 0.16) <= 0.02)
 
-	_style_preset_button(tight_btn, preset == 0, Color("#FF6B6B"))
-	_style_preset_button(balance_btn, preset == 1, Color("#00D2D3"))
-	_style_preset_button(loose_btn, preset == 2, Color("#F9CA24"))
+	_style_preset_button(tight_btn, preset == 0, VintageTheme.TERRACOTTA)
+	_style_preset_button(balance_btn, preset == 1, VintageTheme.COBALT)
+	_style_preset_button(loose_btn, preset == 2, VintageTheme.BRASS)
+
+	if vig_on:
+		vignette_toggle_btn.text = "Вкл"
+		VintageTheme.style_button(vignette_toggle_btn, VintageTheme.EMERALD, VintageTheme.EMERALD_LIGHT, VintageTheme.INK)
+	else:
+		vignette_toggle_btn.text = "Выкл"
+		VintageTheme.style_button(vignette_toggle_btn, VintageTheme.UMBER, VintageTheme.UMBER_LIGHT, VintageTheme.INK)
+
+	if dev_toggle_btn != null:
+		if dev_on:
+			dev_toggle_btn.text = "Вкл"
+			VintageTheme.style_button(dev_toggle_btn, VintageTheme.TERRACOTTA, VintageTheme.TERRACOTTA_LIGHT, VintageTheme.INK)
+		else:
+			dev_toggle_btn.text = "Выкл"
+			VintageTheme.style_button(dev_toggle_btn, VintageTheme.UMBER, VintageTheme.UMBER_LIGHT, VintageTheme.INK)
+	if _dev_catalog_section != null:
+		_dev_catalog_section.visible = dev_on
 
 	match preset:
 		0:
@@ -258,49 +312,263 @@ func _get_sm() -> Node:
 	return get_node_or_null("/root/SettingsManager")
 
 
+func show_dev_feedback(msg: String, is_error: bool = false) -> void:
+	if _dev_feedback_lbl == null:
+		return
+	_dev_feedback_lbl.text = msg
+	_dev_feedback_lbl.add_theme_color_override("font_color", VintageTheme.INK_CRIMSON if is_error else VintageTheme.INK_EMERALD)
+	if is_inside_tree():
+		_dev_feedback_lbl.pivot_offset = _dev_feedback_lbl.size * 0.5
+		_dev_feedback_lbl.scale = Vector2(1.06, 1.06)
+		var tw := create_tween()
+		tw.tween_property(_dev_feedback_lbl, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _build_dev_catalog() -> void:
+	_dev_catalog_section = PanelContainer.new()
+	_dev_catalog_section.name = "DevCatalogSection"
+	_dev_catalog_section.visible = false
+	_dev_catalog_section.add_theme_stylebox_override("panel", VintageTheme.make_style(Color("#EFE0BE"), VintageTheme.INK, 2, 10, Vector2(2, 3), 1))
+	sections_vbox.add_child(_dev_catalog_section)
+
+	var pad := MarginContainer.new()
+	pad.add_theme_constant_override("margin_left", 14)
+	pad.add_theme_constant_override("margin_right", 14)
+	pad.add_theme_constant_override("margin_top", 10)
+	pad.add_theme_constant_override("margin_bottom", 12)
+	_dev_catalog_section.add_child(pad)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	pad.add_child(box)
+
+	var hdr := HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 8)
+	box.add_child(hdr)
+
+	var cap := Label.new()
+	cap.text = "КАТАЛОГ РАЗРАБОТЧИКА (БЕСПЛАТНО)"
+	cap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cap.add_theme_font_override("font", VintageTheme.get_bold_font())
+	cap.add_theme_font_size_override("font_size", 12)
+	cap.add_theme_color_override("font_color", VintageTheme.INK_GOLD)
+	hdr.add_child(cap)
+
+	_dev_feedback_lbl = Label.new()
+	_dev_feedback_lbl.name = "DevFeedbackLabel"
+	_dev_feedback_lbl.text = "Кликните предмет для выдачи"
+	_dev_feedback_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_dev_feedback_lbl.add_theme_font_override("font", VintageTheme.get_bold_font())
+	_dev_feedback_lbl.add_theme_font_size_override("font_size", 11)
+	_dev_feedback_lbl.add_theme_color_override("font_color", VintageTheme.INK_MUTED)
+	hdr.add_child(_dev_feedback_lbl)
+
+	# 1. Tactical Stickers
+	box.add_child(_make_dev_subcaption("Тактические наклейки (в Кейс):"))
+	var st_flow := HFlowContainer.new()
+	st_flow.add_theme_constant_override("h_separation", 6)
+	st_flow.add_theme_constant_override("v_separation", 6)
+	box.add_child(st_flow)
+
+	for sid in StickerManager.get_shop_offer_ids():
+		var def := StickerManager.get_sticker_def(sid)
+		var rarity_meta := StickerManager.get_sticker_rarity_meta(sid)
+		var r_bg: Color = (rarity_meta["bg"] as Color).lerp(VintageTheme.CHOCOLATE, 0.35)
+		var btn := Button.new()
+		btn.name = "DevSticker_%s" % sid
+		btn.text = "+ %s" % String(def.get("name", sid))
+		btn.custom_minimum_size = Vector2(0, 28)
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.add_theme_font_size_override("font_size", 11)
+		VintageTheme.style_button(btn, r_bg, r_bg.lightened(0.14), VintageTheme.INK, Color("#FFF7E4"), 6, 2)
+		var captured_sid := sid
+		btn.pressed.connect(func() -> void:
+			dev_give_sticker_requested.emit(captured_sid)
+		)
+		st_flow.add_child(btn)
+
+	# 2. Tools + Parts / Paints
+	box.add_child(_make_dev_subcaption("Инструменты (в слоты) и Детали куба (выбор цвета + клик по кубу):"))
+	var tools_row := HFlowContainer.new()
+	tools_row.add_theme_constant_override("h_separation", 6)
+	tools_row.add_theme_constant_override("v_separation", 6)
+	box.add_child(tools_row)
+
+	var sc_btn := Button.new()
+	sc_btn.name = "DevTool_scraper"
+	sc_btn.text = "+ 🔧 Скребок"
+	sc_btn.custom_minimum_size = Vector2(0, 28)
+	sc_btn.focus_mode = Control.FOCUS_NONE
+	sc_btn.add_theme_font_size_override("font_size", 11)
+	VintageTheme.style_button(sc_btn, VintageTheme.TERRACOTTA, VintageTheme.TERRACOTTA_LIGHT, VintageTheme.INK, Color("#FFF7E4"), 6, 2)
+	sc_btn.pressed.connect(func() -> void:
+		dev_give_tool_requested.emit(RunManager.WORKSHOP_SCRAPER)
+	)
+	tools_row.add_child(sc_btn)
+
+	var tw_btn := Button.new()
+	tw_btn.name = "DevTool_tweezers"
+	tw_btn.text = "+ 🧲 Магнитный пинцет"
+	tw_btn.custom_minimum_size = Vector2(0, 28)
+	tw_btn.focus_mode = Control.FOCUS_NONE
+	tw_btn.add_theme_font_size_override("font_size", 11)
+	VintageTheme.style_button(tw_btn, VintageTheme.COBALT, VintageTheme.COBALT_LIGHT, VintageTheme.INK, Color("#FFF7E4"), 6, 2)
+	tw_btn.pressed.connect(func() -> void:
+		dev_give_tool_requested.emit(RunManager.WORKSHOP_TWEEZERS)
+	)
+	tools_row.add_child(tw_btn)
+
+	var plate_btn := Button.new()
+	plate_btn.name = "DevPart_plate"
+	plate_btn.text = "🎨 Пластина → куб"
+	plate_btn.custom_minimum_size = Vector2(0, 28)
+	plate_btn.focus_mode = Control.FOCUS_NONE
+	plate_btn.add_theme_font_size_override("font_size", 11)
+	VintageTheme.style_button(plate_btn, Color("#244E78"), Color("#2E6396"), VintageTheme.INK, Color("#FFF7E4"), 6, 2)
+	plate_btn.pressed.connect(func() -> void:
+		var cid := _resolve_dev_color_id()
+		close_menu()
+		dev_pick_workshop_requested.emit(RunManager.WORKSHOP_PLATE, cid)
+	)
+	tools_row.add_child(plate_btn)
+
+	var corner_btn := Button.new()
+	corner_btn.name = "DevPart_corner"
+	corner_btn.text = "🧱 Уголок 3×1 → куб"
+	corner_btn.custom_minimum_size = Vector2(0, 28)
+	corner_btn.focus_mode = Control.FOCUS_NONE
+	corner_btn.add_theme_font_size_override("font_size", 11)
+	VintageTheme.style_button(corner_btn, VintageTheme.UMBER, VintageTheme.UMBER_LIGHT, VintageTheme.INK, Color("#FFF7E4"), 6, 2)
+	corner_btn.pressed.connect(func() -> void:
+		var cid := _resolve_dev_color_id()
+		close_menu()
+		dev_pick_workshop_requested.emit(RunManager.WORKSHOP_CORNER, cid)
+	)
+	tools_row.add_child(corner_btn)
+
+	# Color swatches for Plate / Corner
+	var col_row := HBoxContainer.new()
+	col_row.add_theme_constant_override("separation", 5)
+	box.add_child(col_row)
+
+	var c_lbl := Label.new()
+	c_lbl.text = "Цвет детали:"
+	c_lbl.add_theme_font_size_override("font_size", 11)
+	c_lbl.add_theme_color_override("font_color", VintageTheme.INK_MUTED)
+	col_row.add_child(c_lbl)
+
+	var rand_btn := Button.new()
+	rand_btn.name = "DevColor_random"
+	rand_btn.text = "Случ."
+	rand_btn.custom_minimum_size = Vector2(54, 24)
+	rand_btn.focus_mode = Control.FOCUS_NONE
+	rand_btn.add_theme_font_size_override("font_size", 10)
+	rand_btn.pressed.connect(func() -> void:
+		_dev_selected_color_id = -1
+		_refresh_dev_color_buttons()
+	)
+	col_row.add_child(rand_btn)
+	_dev_color_btns[-1] = rand_btn
+
+	for cid in RunManager.COLOR_ORDER:
+		var sb := Button.new()
+		sb.name = "DevColor_%d" % cid
+		sb.text = RunManager.get_color_display_name(cid).substr(0, 3)
+		sb.custom_minimum_size = Vector2(44, 24)
+		sb.focus_mode = Control.FOCUS_NONE
+		sb.add_theme_font_size_override("font_size", 10)
+		var captured_cid := cid
+		sb.pressed.connect(func() -> void:
+			_dev_selected_color_id = captured_cid
+			_refresh_dev_color_buttons()
+		)
+		col_row.add_child(sb)
+		_dev_color_btns[cid] = sb
+	_refresh_dev_color_buttons()
+
+	# 3. Quick Cheats
+	box.add_child(_make_dev_subcaption("Быстрые читы для тестов:"))
+	var cheat_row := HFlowContainer.new()
+	cheat_row.add_theme_constant_override("h_separation", 6)
+	cheat_row.add_theme_constant_override("v_separation", 6)
+	box.add_child(cheat_row)
+
+	var cheats := [
+		{"id": "coins_10", "text": "+10 монет", "bg": VintageTheme.BRASS, "fg": VintageTheme.INK_DEEP},
+		{"id": "pigments_up", "text": "+1 ур. всем Пигментам", "bg": Color("#1D5C6E"), "fg": Color("#FFF7E4")},
+		{"id": "polish_up", "text": "+1 ур. всем Полиролям", "bg": Color("#5E2D79"), "fg": Color("#FFF7E4")},
+		{"id": "instant_win", "text": "⚡ Мгновенная победа на уровне", "bg": VintageTheme.INK_CRIMSON, "fg": Color("#FFF7E4")},
+	]
+	for ch: Dictionary in cheats:
+		var cb := Button.new()
+		var cid_str := String(ch["id"])
+		cb.name = "DevCheat_%s" % cid_str
+		cb.text = String(ch["text"])
+		cb.custom_minimum_size = Vector2(0, 28)
+		cb.focus_mode = Control.FOCUS_NONE
+		cb.add_theme_font_size_override("font_size", 11)
+		var bg: Color = ch["bg"]
+		var fg: Color = ch["fg"]
+		VintageTheme.style_button(cb, bg, bg.lightened(0.14), VintageTheme.INK, fg, 6, 2)
+		cb.pressed.connect(func() -> void:
+			if cid_str == "instant_win":
+				close_menu()
+			dev_cheat_action_requested.emit(cid_str)
+		)
+		cheat_row.add_child(cb)
+
+
+func _make_dev_subcaption(txt: String) -> Label:
+	var l := Label.new()
+	l.text = txt
+	l.add_theme_font_override("font", VintageTheme.get_bold_font())
+	l.add_theme_font_size_override("font_size", 11)
+	l.add_theme_color_override("font_color", VintageTheme.INK_TEXT)
+	return l
+
+
+func _resolve_dev_color_id() -> int:
+	if _dev_selected_color_id >= 0:
+		return _dev_selected_color_id
+	return RunManager.COLOR_ORDER[randi_range(0, RunManager.COLOR_ORDER.size() - 1)]
+
+
+func _refresh_dev_color_buttons() -> void:
+	for k in _dev_color_btns.keys():
+		var btn := _dev_color_btns[k] as Button
+		var key_int := int(k)
+		var selected := (key_int == _dev_selected_color_id)
+		var border := VintageTheme.BRASS_LIGHT if selected else VintageTheme.INK
+		if key_int < 0:
+			VintageTheme.style_button(btn, VintageTheme.UMBER if selected else VintageTheme.PARCHMENT_DEEP, VintageTheme.UMBER_LIGHT, border, Color("#FFF7E4") if selected else VintageTheme.INK_TEXT, 5, 2)
+		else:
+			var col := CubeLogic.get_color(key_int)
+			var txt_col := VintageTheme.INK_DEEP if (key_int == RunManager.COLOR_WHITE or key_int == RunManager.COLOR_YELLOW) else Color("#FFFDF5")
+			VintageTheme.style_button(btn, col, col.lightened(0.10), border, txt_col, 5, 3 if selected else 1)
+
+
 func _make_style(bg: Color, border: Color, border_w: int, radius: int, shadow: int) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(border_w)
-	sb.set_corner_radius_all(radius)
-	if shadow > 0:
-		sb.shadow_color = Color(0, 0, 0, 0.5)
-		sb.shadow_size = shadow
-	return sb
+	var offset := Vector2(2, 3) if shadow > 0 else Vector2.ZERO
+	var sh := 1 if shadow > 0 else 0
+	return VintageTheme.make_style(bg, border, border_w, radius, offset, sh)
 
 
 func _style_action_button(btn: Button, bg: Color, hover: Color, border: Color) -> void:
-	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	btn.add_theme_color_override("font_color", Color("#FFFFFF"))
-	btn.add_theme_color_override("font_hover_color", Color("#FFFFFF"))
-	btn.add_theme_stylebox_override("normal", _make_style(bg, border, 2, 10, 2))
-	btn.add_theme_stylebox_override("hover", _make_style(hover, Color("#F9CA24"), 2, 10, 3))
-	btn.add_theme_stylebox_override("pressed", _make_style(bg.darkened(0.2), border, 2, 10, 0))
+	VintageTheme.style_button(btn, bg, hover, border)
 
 
 func _style_tick_button(btn: Button, active: bool) -> void:
-	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	var bg := Color("#164654") if active else Color("#15202B")
-	var border := Color("#00D2D3") if active else Color("#2F455C")
-	var col := Color("#00F5D4") if active else Color("#95A5A6")
-	btn.add_theme_color_override("font_color", col)
-	btn.add_theme_color_override("font_hover_color", Color("#FFFFFF"))
-	btn.add_theme_stylebox_override("normal", _make_style(bg, border, 1, 6, 0))
-	btn.add_theme_stylebox_override("hover", _make_style(bg.lightened(0.1), Color("#00F5D4"), 1, 6, 0))
-	btn.add_theme_stylebox_override("pressed", _make_style(bg.darkened(0.15), border, 1, 6, 0))
+	var bg := VintageTheme.COBALT if active else VintageTheme.PARCHMENT_DEEP
+	var hover := VintageTheme.COBALT_LIGHT if active else VintageTheme.PARCHMENT
+	var col := Color("#FFF7E6") if active else VintageTheme.INK_TEXT
+	VintageTheme.style_button(btn, bg, hover, VintageTheme.INK, col, 6, 2)
 
 
 func _style_preset_button(btn: Button, active: bool, accent: Color) -> void:
-	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	var bg := accent.darkened(0.65) if active else Color("#141E29")
-	var border := accent if active else Color("#344E68")
-	var col := Color("#FFFFFF") if active else Color("#B2BEC3")
-	btn.add_theme_color_override("font_color", col)
-	btn.add_theme_color_override("font_hover_color", Color("#FFFFFF"))
-	btn.add_theme_stylebox_override("normal", _make_style(bg, border, 2 if active else 1, 8, 2 if active else 0))
-	btn.add_theme_stylebox_override("hover", _make_style(bg.lightened(0.12), accent, 2, 8, 2))
-	btn.add_theme_stylebox_override("pressed", _make_style(bg.darkened(0.15), accent, 2, 8, 0))
+	var bg := accent if active else VintageTheme.PARCHMENT_DEEP
+	var hover := accent.lightened(0.12) if active else VintageTheme.PARCHMENT
+	var col := (VintageTheme.INK_TEXT if accent == VintageTheme.BRASS else Color("#FFF7E6")) if active else VintageTheme.INK_TEXT
+	VintageTheme.style_button(btn, bg, hover, VintageTheme.INK, col, 8, 2)
 
 
 class _LubeBottleIcon extends Control:
@@ -318,32 +586,35 @@ class _LubeBottleIcon extends Control:
 
 		# Bottle body
 		var body := Rect2(10, 17, 24, 27)
-		draw_rect(body, Color("#0F1A24"), true)
+		draw_rect(body, Color("#2B1F16"), true)
 		# Silicone liquid fill
 		var fill_h := lerpf(6.0, 22.0, _slickness)
-		var fill_col := Color("#00D2D3").lerp(Color("#00F5D4"), _slickness)
+		var fill_col := VintageTheme.BRASS.lerp(VintageTheme.EMERALD_LIGHT, _slickness)
 		draw_rect(Rect2(12, 42.0 - fill_h, 20, fill_h), fill_col, true)
-		# Bottle highlight + outline
-		draw_rect(body, Color("#74EBD5"), false, 1.8)
-		draw_line(Vector2(14, 20), Vector2(14, 40), Color(1, 1, 1, 0.35), 2.0)
+		# Bottle highlight + ink outline
+		draw_rect(body, VintageTheme.INK, false, 2.0)
+		draw_line(Vector2(14, 20), Vector2(14, 40), Color(1, 0.96, 0.85, 0.35), 2.0)
 		# Dropper droplet floating near cap
-		draw_circle(Vector2(38, 12), 3.2, Color("#00F5D4"))
+		draw_circle(Vector2(38, 12), 3.4, VintageTheme.INK)
+		draw_circle(Vector2(38, 12), 2.2, VintageTheme.BRASS_LIGHT)
 
 
 class _ScrewdriverIcon extends Control:
 	func _draw() -> void:
-		# Angled Phillips screwdriver
+		# Angled Phillips screwdriver with crisp 1930s ink outline
 		var p_handle_a := Vector2(8, 36)
 		var p_handle_b := Vector2(21, 23)
 		var p_shaft_end := Vector2(36, 8)
-		# Handle
-		draw_line(p_handle_a, p_handle_b, Color("#F9CA24"), 10.0, true)
-		draw_line(p_handle_a + Vector2(1, -1), p_handle_b + Vector2(1, -1), Color("#3B82F6"), 4.0, true)
-		# Chrome shaft
-		draw_line(p_handle_b, p_shaft_end, Color("#D2DAE2"), 3.2, true)
+		# Chrome shaft + ink edge
+		draw_line(p_handle_b, p_shaft_end, VintageTheme.INK, 5.4, true)
+		draw_line(p_handle_b, p_shaft_end, Color("#B8C4CE"), 2.8, true)
+		# Brass-gold handle + ink outline
+		draw_line(p_handle_a, p_handle_b, VintageTheme.INK, 12.6, true)
+		draw_line(p_handle_a, p_handle_b, VintageTheme.BRASS, 9.0, true)
+		draw_line(p_handle_a + Vector2(1, -1), p_handle_b + Vector2(1, -1), VintageTheme.COBALT, 3.6, true)
 		# Cross tip (+)
-		draw_line(p_shaft_end + Vector2(-4, -4), p_shaft_end + Vector2(4, 4), Color("#74EBD5"), 2.0)
-		draw_line(p_shaft_end + Vector2(-4, 4), p_shaft_end + Vector2(4, -4), Color("#74EBD5"), 2.0)
+		draw_line(p_shaft_end + Vector2(-4, -4), p_shaft_end + Vector2(4, 4), VintageTheme.INK, 2.6)
+		draw_line(p_shaft_end + Vector2(-4, 4), p_shaft_end + Vector2(4, -4), VintageTheme.INK, 2.6)
 
 
 class _MiniLayerPreview extends Control:
@@ -362,12 +633,12 @@ class _MiniLayerPreview extends Control:
 		, -18.0, 0.0, duration).set_trans(trans).set_ease(Tween.EASE_OUT)
 
 	func _draw() -> void:
-		var colors := [Color("#FF3F34"), Color("#0BE881"), Color("#3B82F6")]
+		var colors := [Color("#BA3B2E"), Color("#2E9972"), Color("#2B5E9E")]
 		var box_bg := Rect2(2, 6, 52, 28)
-		draw_rect(box_bg, Color("#0B1016"), true)
-		draw_rect(box_bg, Color("#2F455C"), false, 1.5)
+		draw_rect(box_bg, Color("#2B1F16"), true)
+		draw_rect(box_bg, VintageTheme.INK, false, 2.0)
 		for i in range(3):
 			var x := 8.0 + float(i) * 14.0 + _shift_x * 0.45
 			var r := Rect2(clampf(x, 4.0, 40.0), 13, 11, 14)
 			draw_rect(r, colors[i], true)
-			draw_rect(r, Color("#0A0C10"), false, 1.2)
+			draw_rect(r, VintageTheme.INK, false, 1.4)

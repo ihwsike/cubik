@@ -20,6 +20,7 @@ enum Slice {
 const FACE_COUNT := 6
 const CELLS_PER_FACE := 9
 const TOTAL_CELLS := 54
+const COLOR_EMPTY := -1
 
 ## Faces visible in the isometric camera from (+X, +Y, +Z).
 const VISIBLE_FACES: Array[int] = [Face.U, Face.F, Face.R]
@@ -49,12 +50,12 @@ const FACE_LETTERS: Dictionary = {
 }
 
 const STICKER_COLORS: Array[Color] = [
-	Color("#F5F6FA"), # 0: White
-	Color("#FFD32A"), # 1: Yellow
-	Color("#FF793F"), # 2: Orange
-	Color("#FF3F34"), # 3: Red
-	Color("#0BE881"), # 4: Green
-	Color("#3B82F6"), # 5: Blue
+	Color("#F2E5C6"), # 0: Cream White (1930s vintage print)
+	Color("#E0AE35"), # 1: Mustard Yellow
+	Color("#D8662B"), # 2: Rust Orange
+	Color("#BA3B2E"), # 3: Terracotta Red
+	Color("#2E9972"), # 4: Vintage Teal-Green
+	Color("#2B5E9E"), # 5: Cobalt Blue
 ]
 
 ## Adjacent 3-cell strips cycling clockwise when looking at each face from outside:
@@ -261,6 +262,65 @@ func paint_cell(face: int, index: int, color_id: int) -> bool:
 	if color_id < 0 or color_id >= STICKER_COLORS.size():
 		return false
 	cells[face * CELLS_PER_FACE + index] = color_id
+	return true
+
+
+func scrape_cell_color(face: int, index: int) -> bool:
+	if face < 0 or face >= FACE_COUNT or index < 0 or index >= CELLS_PER_FACE:
+		return false
+	var flat_idx := face * CELLS_PER_FACE + index
+	if cells[flat_idx] == COLOR_EMPTY:
+		return false
+	cells[flat_idx] = COLOR_EMPTY
+	return true
+
+
+## Returns true if two cells lie on the same face and are orthogonal (4-connected) neighbors.
+static func are_cells_orthogonal_neighbors_on_face(face_a: int, idx_a: int, face_b: int, idx_b: int) -> bool:
+	if face_a != face_b or face_a < 0 or face_a >= FACE_COUNT:
+		return false
+	if idx_a < 0 or idx_a >= CELLS_PER_FACE or idx_b < 0 or idx_b >= CELLS_PER_FACE or idx_a == idx_b:
+		return false
+	var ra := floori(float(idx_a) / 3.0)
+	var ca := idx_a % 3
+	var rb := floori(float(idx_b) / 3.0)
+	var cb := idx_b % 3
+	return (abs(ra - rb) + abs(ca - cb)) == 1
+
+
+## Returns orthogonal neighbor indices (0..8) on the same face for a given cell index.
+static func get_orthogonal_neighbors_on_face(face: int, idx: int) -> Array[int]:
+	var result: Array[int] = []
+	if face < 0 or face >= FACE_COUNT or idx < 0 or idx >= CELLS_PER_FACE:
+		return result
+	var r := floori(float(idx) / 3.0)
+	var c := idx % 3
+	for d: Vector2i in [Vector2i(0, -1), Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, 1)]:
+		var nr := r + d.y
+		var nc := c + d.x
+		if nr >= 0 and nr < 3 and nc >= 0 and nc < 3:
+			result.append(nr * 3 + nc)
+	return result
+
+
+## Swaps two orthogonal neighbor cells on the same face along with their colors, stickers, and bomb chip bonuses.
+func swap_face_cells(face: int, idx_a: int, idx_b: int) -> bool:
+	if not are_cells_orthogonal_neighbors_on_face(face, idx_a, face, idx_b):
+		return false
+	var fa := face * CELLS_PER_FACE + idx_a
+	var fb := face * CELLS_PER_FACE + idx_b
+
+	var tmp_col := cells[fa]
+	cells[fa] = cells[fb]
+	cells[fb] = tmp_col
+
+	var tmp_st: Dictionary = cell_stickers[fa]
+	cell_stickers[fa] = cell_stickers[fb]
+	cell_stickers[fb] = tmp_st
+
+	var tmp_bonus := cell_chip_bonuses[fa]
+	cell_chip_bonuses[fa] = cell_chip_bonuses[fb]
+	cell_chip_bonuses[fb] = tmp_bonus
 	return true
 
 
@@ -564,6 +624,8 @@ func scramble_cube(moves_count: int = 18, rng: RandomNumberGenerator = null) -> 
 
 
 static func get_color(color_id: int) -> Color:
+	if color_id == COLOR_EMPTY:
+		return Color("#14171D")
 	if color_id >= 0 and color_id < STICKER_COLORS.size():
 		return STICKER_COLORS[color_id]
 	return Color.MAGENTA

@@ -31,12 +31,17 @@ const SCREEN_SHAKE_MIN := 0.0
 const SCREEN_SHAKE_MAX := 2.5
 const SCREEN_SHAKE_DEFAULT := 1.5
 
+const VIGNETTE_ENABLED_DEFAULT := true
+const DEV_MODE_DEFAULT := false
+
 var turn_speed: float = TURN_SPEED_DEFAULT
 var tension_preset: int = TENSION_PRESET_DEFAULT
 var tension_stiffness: float = 1.0
 var drag_threshold: float = DRAG_THRESHOLD_DEFAULT
 var pixelation_scale: float = PIXELATION_DEFAULT
 var screen_shake_scale: float = SCREEN_SHAKE_DEFAULT
+var vignette_enabled: bool = VIGNETTE_ENABLED_DEFAULT
+var dev_mode_enabled: bool = DEV_MODE_DEFAULT
 
 
 func _ready() -> void:
@@ -53,6 +58,8 @@ func load_settings() -> void:
 		drag_threshold = clampf(float(cfg.get_value(SECTION, "drag_threshold", DRAG_THRESHOLD_DEFAULT)), DRAG_THRESHOLD_MIN, DRAG_THRESHOLD_MAX)
 		pixelation_scale = clampf(snappedf(float(cfg.get_value(SECTION, "pixelation_scale", PIXELATION_DEFAULT)), 0.05), PIXELATION_MIN, PIXELATION_MAX)
 		screen_shake_scale = clampf(snappedf(float(cfg.get_value(SECTION, "screen_shake_scale", SCREEN_SHAKE_DEFAULT)), 0.05), SCREEN_SHAKE_MIN, SCREEN_SHAKE_MAX)
+		vignette_enabled = bool(cfg.get_value(SECTION, "vignette_enabled", VIGNETTE_ENABLED_DEFAULT))
+		dev_mode_enabled = bool(cfg.get_value(SECTION, "dev_mode_enabled", DEV_MODE_DEFAULT))
 	else:
 		reset_defaults()
 
@@ -66,6 +73,8 @@ func save_settings() -> void:
 	cfg.set_value(SECTION, "drag_threshold", drag_threshold)
 	cfg.set_value(SECTION, "pixelation_scale", pixelation_scale)
 	cfg.set_value(SECTION, "screen_shake_scale", screen_shake_scale)
+	cfg.set_value(SECTION, "vignette_enabled", vignette_enabled)
+	cfg.set_value(SECTION, "dev_mode_enabled", dev_mode_enabled)
 	cfg.save(SETTINGS_PATH)
 
 
@@ -76,6 +85,8 @@ func reset_defaults() -> void:
 	drag_threshold = DRAG_THRESHOLD_DEFAULT
 	pixelation_scale = PIXELATION_DEFAULT
 	screen_shake_scale = SCREEN_SHAKE_DEFAULT
+	vignette_enabled = VIGNETTE_ENABLED_DEFAULT
+	dev_mode_enabled = DEV_MODE_DEFAULT
 	save_settings()
 	settings_changed.emit()
 
@@ -107,6 +118,18 @@ func set_pixelation_scale(value: float) -> void:
 
 func set_screen_shake_scale(value: float) -> void:
 	screen_shake_scale = clampf(snappedf(value, 0.05), SCREEN_SHAKE_MIN, SCREEN_SHAKE_MAX)
+	save_settings()
+	settings_changed.emit()
+
+
+func set_vignette_enabled(enabled: bool) -> void:
+	vignette_enabled = enabled
+	save_settings()
+	settings_changed.emit()
+
+
+func set_dev_mode_enabled(enabled: bool) -> void:
+	dev_mode_enabled = enabled
 	save_settings()
 	settings_changed.emit()
 

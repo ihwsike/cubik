@@ -88,6 +88,7 @@ static func evaluate(cube: CubeLogic, run_mgr: RunManager = null, score_single_c
 	var major_patterns: Array[Dictionary] = []
 	var pair_patterns: Array[Dictionary] = []
 	var single_cells: Array[Dictionary] = []
+	var prism_triggers: Array[Dictionary] = []
 	var patterns: Array[Dictionary] = []
 
 	var total_chips := 0
@@ -131,6 +132,9 @@ static func evaluate(cube: CubeLogic, run_mgr: RunManager = null, score_single_c
 			total_chips += int(s["chips"])
 			covered_cell_count += 1
 
+		for pt in face_res.get("prism_triggers", []):
+			prism_triggers.append(pt)
+
 		if not face_highlight.is_empty():
 			highlighted_by_face[face] = face_highlight
 
@@ -147,6 +151,7 @@ static func evaluate(cube: CubeLogic, run_mgr: RunManager = null, score_single_c
 		"major_patterns": major_patterns,
 		"pair_patterns": pair_patterns,
 		"single_cells": single_cells,
+		"prism_triggers": prism_triggers,
 		"sticker_bonuses": sticker_bonuses,
 		"total_chips": total_chips,
 		"major_mult": major_mult,
@@ -207,6 +212,7 @@ static func _evaluate_face(
 			if rank > best_rank:
 				best_rank = rank
 				best_res = cand_res
+		_attach_prism_triggers(best_res, face, prism_indices)
 		return best_res
 	elif prism_indices.size() == 2:
 		var p0 := prism_indices[0]
@@ -220,6 +226,7 @@ static func _evaluate_face(
 				if rank > best_rank:
 					best_rank = rank
 					best_res = cand_res
+		_attach_prism_triggers(best_res, face, prism_indices)
 		return best_res
 	else:
 		# For 3+ Prisms on one face: optimize iteratively across candidate colors + unified fill.
@@ -243,7 +250,37 @@ static func _evaluate_face(
 					best_res = step_res
 					best_c = cid
 			temp_f[p_idx] = best_c
+		_attach_prism_triggers(best_res, face, prism_indices)
 		return best_res
+
+
+static func _attach_prism_triggers(face_res: Dictionary, face: int, prism_indices: Array[int]) -> void:
+	if face_res.is_empty() or prism_indices.is_empty():
+		return
+	var triggers: Array[Dictionary] = []
+	var face_name: String = str(CubeLogic.FACE_NAMES.get(face, "Грань"))
+	for p_idx in prism_indices:
+		var resolved_color := -1
+		var used_in_score := false
+		for m in face_res.get("major", []):
+			if (m.get("cells", []) as Array).has(p_idx):
+				used_in_score = true
+				resolved_color = int(m.get("color", -1))
+				break
+		if not used_in_score:
+			for p in face_res.get("pairs", []):
+				if (p.get("cells", []) as Array).has(p_idx):
+					used_in_score = true
+					resolved_color = int(p.get("color", -1))
+					break
+		if used_in_score:
+			triggers.append({
+				"face": face,
+				"index": p_idx,
+				"face_name": face_name,
+				"color": resolved_color,
+			})
+	face_res["prism_triggers"] = triggers
 
 
 static func _score_face_result_rank(face_res: Dictionary, keep_original_tie: bool) -> float:
@@ -277,11 +314,12 @@ static func _evaluate_face_fixed(
 	var face_name: String = str(CubeLogic.FACE_NAMES.get(face, "Грань"))
 	var debuffed_count := 0
 
-	if debuffed_color >= 0:
-		for idx in range(9):
-			if f[idx] == debuffed_color:
-				used[idx] = true
-				debuffed_count += 1
+	for idx in range(9):
+		if f[idx] == CubeLogic.COLOR_EMPTY:
+			used[idx] = true
+		elif debuffed_color >= 0 and f[idx] == debuffed_color:
+			used[idx] = true
+			debuffed_count += 1
 
 	# 1. Full face (all 9 cells match and none debuffed)
 	if _all_unused_and_equal(f, used, [0, 1, 2, 3, 4, 5, 6, 7, 8]):
@@ -439,6 +477,11 @@ static func _attach_extra_cells(
 	if extras.is_empty():
 		return
 	var cells: Array = entry["cells"]
+	entry["base_label"] = base_label
+	entry["base_cells"] = cells.duplicate()
+	entry["extra_cells"] = extras.duplicate()
+	entry["base_chips"] = base_chips
+	entry["base_mult"] = base_mult
 	for e_idx in extras:
 		cells.append(e_idx)
 	var extra_count := extras.size()
@@ -495,6 +538,8 @@ static func _apply_upgrade_bonuses(entry: Dictionary, face_center_color: int, ru
 
 static func _consume_extra_cells(f: PackedInt32Array, used: Array[bool], color_id: int) -> Array[int]:
 	var extras: Array[int] = []
+	if color_id < 0:
+		return extras
 	for idx in range(9):
 		if not used[idx] and f[idx] == color_id:
 			used[idx] = true
@@ -510,7 +555,7 @@ static func _extra_cells_mult_bonus(extra_count: int) -> float:
 
 
 static func _all_unused_and_equal(f: PackedInt32Array, used: Array[bool], indices: Array) -> bool:
-	if used[indices[0]]:
+	if used[indices[0]] or f[indices[0]] < 0:
 		return false
 	var first := f[indices[0]]
 	for i in range(1, indices.size()):

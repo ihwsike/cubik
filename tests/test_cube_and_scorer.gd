@@ -411,6 +411,9 @@ func test_settings_manager_presets_and_clamping() -> void:
 	assert_eq(sm.drag_threshold, 45.0)
 	assert_eq(sm.pixelation_scale, 1.0)
 	assert_eq(sm.screen_shake_scale, 1.5)
+	assert_true(sm.vignette_enabled)
+	assert_false(sm_script.DEV_MODE_DEFAULT)
+	assert_false(sm.dev_mode_enabled)
 	assert_eq(sm.get_tween_transition(), Tween.TRANS_QUAD)
 	assert_true(sm.get_drag_sensitivity() < 1.0)
 
@@ -438,6 +441,35 @@ func test_settings_manager_presets_and_clamping() -> void:
 	sm.set_pixelation_scale(2.0)
 	assert_eq(sm.pixelation_scale, 1.0)
 
+	sm.set_vignette_enabled(false)
+	assert_false(sm.vignette_enabled)
+	sm.set_dev_mode_enabled(true)
+	assert_true(sm.dev_mode_enabled)
+	var sm_reloaded: Node = track(sm_script.new())
+	sm_reloaded.load_settings()
+	assert_true(sm_reloaded.dev_mode_enabled)
+	sm.reset_defaults()
+	assert_true(sm.vignette_enabled)
+	assert_false(sm.dev_mode_enabled)
+
+	# Verify SettingsMenu hides/shows DevCatalogSection according to SettingsManager
+	var settings_scene: PackedScene = load("res://scenes/settings_menu.tscn")
+	assert_true(settings_scene != null)
+	var tree := Engine.get_main_loop() as SceneTree
+	if settings_scene and tree and tree.root.has_node("SettingsManager"):
+		var sm_global: Node = tree.root.get_node("SettingsManager")
+		sm_global.set_dev_mode_enabled(false)
+		var menu: Control = track(settings_scene.instantiate())
+		tree.root.add_child(menu)
+		menu._sync_from_manager()
+		assert_false(menu._dev_catalog_section.visible)
+		assert_eq(menu.dev_toggle_btn.text, "Выкл")
+		sm_global.set_dev_mode_enabled(true)
+		menu._sync_from_manager()
+		assert_true(menu._dev_catalog_section.visible)
+		assert_eq(menu.dev_toggle_btn.text, "Вкл")
+		sm_global.set_dev_mode_enabled(false)
+
 	sm.set_screen_shake_scale(-0.5)
 	assert_eq(sm.screen_shake_scale, 0.0)
 	sm.set_screen_shake_scale(4.0)
@@ -450,6 +482,7 @@ func test_settings_manager_presets_and_clamping() -> void:
 	assert_eq(sm.drag_threshold, 45.0)
 	assert_eq(sm.pixelation_scale, 1.0)
 	assert_eq(sm.screen_shake_scale, 1.5)
+	assert_false(sm.dev_mode_enabled)
 
 
 func test_run_manager_progression_and_endless() -> void:
@@ -500,7 +533,7 @@ func test_run_manager_progression_and_endless() -> void:
 			assert_ne(String(b["modifier_id"]), "")
 		else:
 			assert_eq(String(b["modifier_id"]), "")
-			assert_eq(b["effect_text"], "Без модификатора (финальное испытание)")
+			assert_true(String(b["effect_text"]).contains("3 фазы"))
 
 	while rm.current_stage < 7 or rm.current_level_in_stage < 4:
 		if rm.current_stage == 7 and rm.current_level_in_stage < 4:
@@ -509,7 +542,7 @@ func test_run_manager_progression_and_endless() -> void:
 		rm.advance_level()
 
 	assert_true(rm.is_main_run_final_boss())
-	assert_eq(rm.get_stage_boss_preview_name(7), "Скрытая грань")
+	assert_eq(rm.get_stage_boss_preview_name(7), RunManager.FINAL_BOSS_NAME)
 
 	# Coins (starting 4), clear rewards (3 normal / 5 boss + floor(unused_moves/2) + interest max 3 at 18+), progressive reroll, & best turn score
 	assert_eq(rm.coins, 4)
@@ -1241,14 +1274,18 @@ func test_sticker_selling_floor_rounding_and_case_cube() -> void:
 	assert_true(rm.sticker_case.is_empty())
 	assert_false(bool(rm.sell_sticker_from_case(0)["sold"]))
 
+	# Cube sticker sale requires Scraper tool in tool_slots
 	var c := CubeLogic.new()
 	c.set_cell_sticker(CubeLogic.Face.U, 4, StickerManager.make_sticker_item(StickerManager.ID_DOUBLET))
-	var sell_cube := rm.sell_sticker_from_cube(c, CubeLogic.Face.U, 4)
-	assert_true(bool(sell_cube["sold"]))
+	assert_true(rm.buy_tool_scraper())
+	var sell_cube := rm.use_scraper_tool(0, c, CubeLogic.Face.U, 4)
+	assert_true(bool(sell_cube["applied"]))
+	assert_eq(String(sell_cube["mode"]), "sell_sticker")
 	assert_eq(int(sell_cube["coins"]), 2)
-	assert_eq(rm.coins, 17)
+	assert_eq(rm.coins, 13) # 15 - 4 (scraper) + 2 (doublet sell)
 	assert_false(c.has_cell_sticker(CubeLogic.Face.U, 4))
-	assert_false(bool(rm.sell_sticker_from_cube(c, CubeLogic.Face.U, 4)["sold"]))
+	assert_eq(c.get_cell(CubeLogic.Face.U, 4), CubeLogic.Face.U) # Color preserved!
+	assert_true(rm.tool_slots.is_empty())
 
 
 func test_masochist_sell_and_destruction_triggers() -> void:
@@ -1444,29 +1481,225 @@ func test_workshop_plate_corner_and_scraper() -> void:
 	assert_eq(c.get_cell(CubeLogic.Face.F, 2), RunManager.COLOR_BLUE)
 	assert_eq(c.get_cell(CubeLogic.Face.R, 0), RunManager.COLOR_BLUE)
 
-	# 3. Scraper (4 coins): removes sticker from cube & returns it into Case, preserving timer
-	var prism := StickerManager.make_sticker_item(StickerManager.ID_PRISM)
-	prism["timer"] = 7
-	c.set_cell_sticker(CubeLogic.Face.R, 4, prism)
-	var fail_empty := rm.apply_workshop_scraper(c, CubeLogic.Face.R, 1)
-	assert_false(bool(fail_empty["applied"]))
+	# 3. 2 Tool Slots + Dual-Mode Scraper (4 coins)
 	assert_eq(rm.coins, 10)
+	rm.coins = 20
+	assert_true(rm.buy_tool_scraper())
+	assert_true(rm.buy_tool_scraper())
+	assert_eq(rm.coins, 12)
+	assert_eq(rm.tool_slots.size(), 2)
+	assert_true(rm.is_tool_slots_full())
+	assert_false(rm.buy_tool_scraper()) # Blocked when 2/2 slots occupied
 
-	var ok_scrape := rm.apply_workshop_scraper(c, CubeLogic.Face.R, 4)
-	assert_true(bool(ok_scrape["applied"]))
-	assert_eq(rm.coins, 6)
+	# Scenario A: Scrape tactical sticker (Prism, cost 6 -> +3 coins), underlying cell color preserved!
+	var prism := StickerManager.make_sticker_item(StickerManager.ID_PRISM)
+	c.set_cell_sticker(CubeLogic.Face.R, 4, prism)
+	var res_sell := rm.use_scraper_tool(0, c, CubeLogic.Face.R, 4)
+	assert_true(bool(res_sell["applied"]))
+	assert_eq(String(res_sell["mode"]), "sell_sticker")
+	assert_eq(int(res_sell["coins"]), 3)
+	assert_eq(rm.coins, 15)
 	assert_false(c.has_cell_sticker(CubeLogic.Face.R, 4))
-	assert_eq(rm.sticker_case.size(), 1)
-	assert_eq(String(rm.sticker_case[0]["id"]), StickerManager.ID_PRISM)
-	assert_eq(int(rm.sticker_case[0]["timer"]), 7)
+	assert_eq(c.get_cell(CubeLogic.Face.R, 4), CubeLogic.Face.R) # Underlying color kept!
+	assert_eq(rm.tool_slots.size(), 1)
 
-	# Blocked if Case is full
-	rm.add_sticker_to_case(StickerManager.make_sticker_item(StickerManager.ID_ROOK))
-	rm.add_sticker_to_case(StickerManager.make_sticker_item(StickerManager.ID_BISHOP))
-	assert_true(rm.is_case_full())
-	c.set_cell_sticker(CubeLogic.Face.U, 0, StickerManager.make_sticker_item(StickerManager.ID_DOUBLET))
-	assert_false(rm.can_buy_workshop_item(RunManager.WORKSHOP_SCRAPER, c))
-	assert_false(bool(rm.apply_workshop_scraper(c, CubeLogic.Face.U, 0)["applied"]))
+	# Scenario A with Masochist: yields +2 coins AND +1 scramble charge!
+	var scr_before := rm.current_scrambles
+	c.set_cell_sticker(CubeLogic.Face.U, 4, StickerManager.make_sticker_item(StickerManager.ID_MASOCHIST))
+	var res_maso := rm.use_scraper_tool(0, c, CubeLogic.Face.U, 4)
+	assert_true(bool(res_maso["applied"]))
+	assert_eq(int(res_maso["coins"]), 2)
+	assert_eq(int(res_maso["bonus_scrambles"]), 1)
+	assert_eq(rm.coins, 17)
+	assert_eq(rm.current_scrambles, scr_before + 1)
+	assert_true(rm.tool_slots.is_empty())
+
+	# Scenario B: Scrape colored cell without sticker into blank matte-black (-1) & update composition
+	assert_true(rm.buy_tool_scraper()) # coins 17 -> 13
+	var orig_col := c.get_cell(CubeLogic.Face.U, 1)
+	var before_counts := RunManager.count_cube_colors(c)
+	var res_blank := rm.use_scraper_tool(0, c, CubeLogic.Face.U, 1)
+	assert_true(bool(res_blank["applied"]))
+	assert_eq(String(res_blank["mode"]), "scrape_color")
+	assert_eq(c.get_cell(CubeLogic.Face.U, 1), CubeLogic.COLOR_EMPTY)
+	var after_counts := RunManager.count_cube_colors(c)
+	assert_eq(int(after_counts[orig_col]), int(before_counts[orig_col]) - 1)
+	assert_true(rm.tool_slots.is_empty())
+
+	# Blank cells cannot form pairs or combos in Scorer, and Scraper rejects already blank cells without consuming slot
+	var blank_cube := _make_no_pattern_cube()
+	blank_cube.scrape_cell_color(CubeLogic.Face.F, 0)
+	blank_cube.scrape_cell_color(CubeLogic.Face.F, 1)
+	var ev_blank := Scorer.evaluate(blank_cube)
+	assert_eq(ev_blank["pair_patterns"].size(), 0)
+	assert_eq(ev_blank["total_score"], 0)
+	assert_true(rm.buy_tool_scraper())
+	var fail_blank := rm.use_scraper_tool(0, blank_cube, CubeLogic.Face.F, 0)
+	assert_false(bool(fail_blank["applied"]))
+	assert_eq(rm.tool_slots.size(), 1) # Scraper preserved!
+
+
+func test_shop_four_categories_and_fixed_layout() -> void:
+	var shop := ShopPanel.new()
+	shop._build_ui()
+
+	# Verify exact 4 categories in kiosk showcase and fixed window minimums
+	assert_eq(ShopPanel.CATEGORY_KEYS.size(), 4)
+	var card := shop.get_node("Center/Card") as Control
+	var insp := shop.get_node("Center/Card").find_child("CounterInspectorCard", true, false) as Control
+	var boss_box := shop.get_node("Center/Card").find_child("BossPreviewCard", true, false) as Control
+	assert_true(card.custom_minimum_size.x >= 1000 and card.custom_minimum_size.y >= 580)
+	assert_true(insp.custom_minimum_size.y > 0)
+	assert_true(boss_box.custom_minimum_size.y > 0)
+
+	# Verify category roll distributions across 250 seeded rolls
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 202604
+	var pigment_cnt := 0
+	var plate_cnt := 0
+	var scraper_cnt := 0
+	var tweezers_cnt := 0
+	var polish_cnt := 0
+	var corner_cnt := 0
+	for _i in range(250):
+		var res := shop.roll_shop_categories(null, rng, false)
+		assert_true(String(res["stickers"]) != "")
+		assert_true(String(res["tools"]) in [RunManager.WORKSHOP_SCRAPER, RunManager.WORKSHOP_TWEEZERS])
+		if String(res["tools"]) == RunManager.WORKSHOP_SCRAPER:
+			scraper_cnt += 1
+		else:
+			tweezers_cnt += 1
+		if String(res["paint"]) == "pigment":
+			pigment_cnt += 1
+		elif String(res["paint"]) == "plate":
+			plate_cnt += 1
+		if String(res["parts"]) == "polish":
+			polish_cnt += 1
+		elif String(res["parts"]) == "corner":
+			corner_cnt += 1
+
+	assert_eq(pigment_cnt + plate_cnt, 250)
+	assert_eq(scraper_cnt + tweezers_cnt, 250)
+	assert_eq(polish_cnt + corner_cnt, 250)
+	assert_true(scraper_cnt >= 95 and scraper_cnt <= 155, "Expected ~50/50 tool split, got scraper=%d" % scraper_cnt)
+	# Paint is ~50/50
+	assert_true(pigment_cnt >= 95 and pigment_cnt <= 155, "Expected ~50/50 paint split, got pigment=%d" % pigment_cnt)
+	# Parts: Polish ~78% vs Corner ~22%
+	assert_true(corner_cnt >= 35 and corner_cnt <= 80, "Expected ~20-25%% rare corner, got corner=%d/250" % corner_cnt)
+
+	# Stage-uniqueness check in STICKERS category through ShopPanel + RunManager
+	var rm := RunManager.new()
+	var seen_stickers := {}
+	for _j in range(StickerManager.get_shop_offer_ids().size()):
+		var cat := shop.roll_shop_categories(rm, rng, true)
+		var sid := String(cat["stickers"])
+		assert_true(sid != "", "Expected sticker before exhausting stage pool")
+		assert_false(seen_stickers.has(sid), "Stage sticker '%s' repeated before Boss!" % sid)
+		seen_stickers[sid] = true
+	var exhausted := shop.roll_shop_categories(rm, rng, true)
+	assert_eq(String(exhausted["stickers"]), "")
+
+	shop.free()
+
+
+func test_stage7_final_boss_three_phases() -> void:
+	var rm := RunManager.new()
+	rm.current_stage = RunManager.MAX_MAIN_STAGE
+	rm.current_level_in_stage = RunManager.LEVELS_PER_STAGE
+	rm.reset_final_boss_phase()
+
+	assert_true(rm.is_main_run_final_boss())
+	assert_eq(String(rm.get_boss_info(7)["name"]), "Великий Скрамбл")
+
+	# Phase 1 (0% - 33%): Jammed (2 locks applied)
+	assert_eq(rm.final_boss_phase, 1)
+	assert_eq(rm.get_active_boss_modifier_id(), RunManager.MOD_JAMMED)
+	assert_true(rm.has_active_boss_modifier(RunManager.MOD_JAMMED))
+	assert_false(rm.is_monochrome_active())
+	assert_eq(rm.get_blind_spot_face(), -1)
+
+	var cube := CubeLogic.new()
+	var jammed := cube.apply_random_jammed_cells(2)
+	assert_eq(jammed.size(), 2)
+
+	# Just below 33% (329 / 1000): stays Phase 1
+	var no_tr := rm.update_final_boss_phase(329, 1000)
+	assert_false(bool(no_tr["changed"]))
+	assert_eq(rm.final_boss_phase, 1)
+
+	# Crossing 33% (330 / 1000): transitions Phase 1 -> 2 (clear locks + Monochrome on)
+	var tr12 := rm.update_final_boss_phase(330, 1000)
+	assert_true(bool(tr12["changed"]))
+	assert_eq(int(tr12["from_phase"]), 1)
+	assert_eq(int(tr12["to_phase"]), 2)
+	assert_eq(rm.final_boss_phase, 2)
+	cube.clear_jammed_cells()
+	for j_flag in cube.jammed_cells:
+		assert_false(j_flag)
+	assert_eq(rm.get_active_boss_modifier_id(), RunManager.MOD_MONOCHROME)
+	assert_true(rm.is_monochrome_active())
+	assert_eq(rm.get_blind_spot_face(), -1)
+
+	# Crossing 66% (660 / 1000): transitions Phase 2 -> 3 (Monochrome off + Blind Spot on)
+	var tr23 := rm.update_final_boss_phase(660, 1000)
+	assert_true(bool(tr23["changed"]))
+	assert_eq(int(tr23["from_phase"]), 2)
+	assert_eq(int(tr23["to_phase"]), 3)
+	assert_eq(rm.final_boss_phase, 3)
+	assert_eq(rm.get_active_boss_modifier_id(), RunManager.MOD_BLIND_SPOT)
+	assert_false(rm.is_monochrome_active())
+	assert_true(rm.get_blind_spot_face() in [CubeLogic.Face.F, CubeLogic.Face.R])
+
+	# Reset / Endless clears final boss phase back to 1
+	rm.reset_final_boss_phase()
+	assert_eq(rm.final_boss_phase, 1)
+
+
+func test_magnetic_tweezers_swap_and_constraints() -> void:
+	var rm := RunManager.new()
+	rm.coins = 12
+	assert_true(rm.can_buy_tweezers_to_slot())
+	assert_true(rm.buy_tool_tweezers())
+	assert_eq(rm.coins, 7)
+	assert_eq(rm.tool_slots.size(), 1)
+	assert_eq(String(rm.tool_slots[0]["id"]), RunManager.WORKSHOP_TWEEZERS)
+
+	# Fill second slot; buying a 3rd tool is blocked
+	assert_true(rm.buy_tool_tweezers())
+	assert_eq(rm.coins, 2)
+	assert_eq(rm.tool_slots.size(), 2)
+	assert_false(rm.can_buy_tweezers_to_slot())
+	assert_false(rm.buy_tool_tweezers())
+
+	var c := _make_no_pattern_cube()
+	# Set distinct colors, sticker with timer, and bomb chip bonus on (F, 1) vs (F, 4)
+	c.paint_cell(CubeLogic.Face.F, 1, RunManager.COLOR_WHITE)
+	c.paint_cell(CubeLogic.Face.F, 4, RunManager.COLOR_GREEN)
+	var lightning := StickerManager.make_sticker_item(StickerManager.ID_LIGHTNING)
+	lightning["timer"] = 2
+	c.set_cell_sticker(CubeLogic.Face.F, 1, lightning)
+	c.set_cell_chip_bonus(CubeLogic.Face.F, 1, 5)
+	c.set_cell_chip_bonus(CubeLogic.Face.F, 4, 10)
+
+	# Reject diagonal, identical, and cross-face cells WITHOUT consuming Tweezers
+	assert_false(bool(rm.use_tweezers_tool(0, c, CubeLogic.Face.F, 0, CubeLogic.Face.F, 4)["applied"])) # Diagonal
+	assert_false(bool(rm.use_tweezers_tool(0, c, CubeLogic.Face.F, 0, CubeLogic.Face.F, 8)["applied"])) # Far corner
+	assert_false(bool(rm.use_tweezers_tool(0, c, CubeLogic.Face.F, 4, CubeLogic.Face.F, 4)["applied"])) # Same cell
+	assert_false(bool(rm.use_tweezers_tool(0, c, CubeLogic.Face.F, 2, CubeLogic.Face.R, 0)["applied"])) # Cross face
+	assert_eq(rm.tool_slots.size(), 2)
+
+	# Valid orthogonal swap (F, 1) <-> (F, 4)
+	var res := rm.use_tweezers_tool(0, c, CubeLogic.Face.F, 1, CubeLogic.Face.F, 4)
+	assert_true(bool(res["applied"]))
+	assert_eq(rm.tool_slots.size(), 1)
+	assert_eq(c.get_cell(CubeLogic.Face.F, 1), RunManager.COLOR_GREEN)
+	assert_eq(c.get_cell(CubeLogic.Face.F, 4), RunManager.COLOR_WHITE)
+	assert_false(c.has_cell_sticker(CubeLogic.Face.F, 1))
+	assert_true(c.has_cell_sticker(CubeLogic.Face.F, 4))
+	assert_eq(String(c.get_cell_sticker(CubeLogic.Face.F, 4)["id"]), StickerManager.ID_LIGHTNING)
+	assert_eq(int(c.get_cell_sticker(CubeLogic.Face.F, 4)["timer"]), 2)
+	assert_eq(c.get_cell_chip_bonus(CubeLogic.Face.F, 1), 10)
+	assert_eq(c.get_cell_chip_bonus(CubeLogic.Face.F, 4), 5)
 
 
 func _make_no_pattern_cube() -> CubeLogic:

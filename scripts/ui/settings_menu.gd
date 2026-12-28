@@ -9,6 +9,8 @@ signal dev_give_tool_requested(tool_id: String)
 signal dev_pick_workshop_requested(tool_id: String, color_id: int)
 signal dev_cheat_action_requested(action_id: String)
 
+const SettingsManagerScript := preload("res://scripts/core/settings_manager.gd")
+
 @onready var backdrop: ColorRect = $Backdrop
 @onready var card: PanelContainer = $Center/Card
 @onready var lube_icon_slot: Control = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/LubeSection/Pad/LubeBox/HeaderRow/LubeIconSlot
@@ -27,6 +29,8 @@ signal dev_cheat_action_requested(action_id: String)
 @onready var threshold_value_label: Label = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ThresholdSection/Pad/ThresholdBox/HeaderRow/ThresholdValueLabel
 @onready var threshold_slider: HSlider = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ThresholdSection/Pad/ThresholdBox/ThresholdSlider
 
+@onready var resolution_row: HBoxContainer = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ResolutionSection/Pad/ResolutionBox/ResolutionRow
+
 @onready var pixel_value_label: Label = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/PixelationSection/Pad/PixelBox/HeaderRow/PixelValueLabel
 @onready var pixel_slider: HSlider = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/PixelationSection/Pad/PixelBox/PixelSlider
 
@@ -42,6 +46,7 @@ signal dev_cheat_action_requested(action_id: String)
 @onready var defaults_btn: Button = $Center/Card/Pad/VBox/FooterRow/DefaultsBtn
 @onready var close_btn: Button = $Center/Card/Pad/VBox/FooterRow/CloseBtn
 
+var _resolution_btns: Dictionary[Vector2i, Button] = {}
 var _lube_icon: _LubeBottleIcon
 var _screw_icon: _ScrewdriverIcon
 var _mini_preview: _MiniLayerPreview
@@ -57,6 +62,7 @@ func _ready() -> void:
 	z_index = 200
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	_build_resolution_buttons()
 	_build_dev_catalog()
 	_apply_styles()
 	_build_custom_icons()
@@ -71,6 +77,7 @@ func _apply_styles() -> void:
 	VintageTheme.attach_cartoon_frame(card, true, true, 6.5)
 
 	for path in [
+		"Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ResolutionSection",
 		"Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/LubeSection",
 		"Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/TensionSection",
 		"Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ThresholdSection",
@@ -91,6 +98,23 @@ func _apply_styles() -> void:
 
 	for tick_btn in [dry_btn, std_btn, slick_btn]:
 		_style_tick_button(tick_btn, false)
+
+
+func _build_resolution_buttons() -> void:
+	for res in SettingsManagerScript.RESOLUTIONS:
+		var btn := Button.new()
+		btn.text = "%d×%d" % [res.x, res.y]
+		btn.custom_minimum_size = Vector2(0, 38)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.add_theme_font_size_override("font_size", 13)
+		btn.pressed.connect(func() -> void:
+			var sm := _get_sm()
+			if sm != null:
+				sm.set_resolution(res)
+		)
+		resolution_row.add_child(btn)
+		_resolution_btns[res] = btn
 
 
 func _build_custom_icons() -> void:
@@ -238,6 +262,7 @@ func _sync_from_manager() -> void:
 	var thresh := 45.0
 	var px := 1.0
 	var shake := 1.5
+	var resolution := SettingsManagerScript.RESOLUTION_DEFAULT
 	var vig_on := true
 	var dev_on := false
 	if sm != null:
@@ -246,6 +271,7 @@ func _sync_from_manager() -> void:
 		thresh = sm.drag_threshold
 		px = sm.pixelation_scale
 		shake = sm.screen_shake_scale
+		resolution = sm.resolution
 		vig_on = bool(sm.vignette_enabled)
 		dev_on = bool(sm.dev_mode_enabled)
 
@@ -281,6 +307,9 @@ func _sync_from_manager() -> void:
 	_style_preset_button(tight_btn, preset == 0, VintageTheme.TERRACOTTA)
 	_style_preset_button(balance_btn, preset == 1, VintageTheme.COBALT)
 	_style_preset_button(loose_btn, preset == 2, VintageTheme.BRASS)
+
+	for res in _resolution_btns:
+		_style_preset_button(_resolution_btns[res], res == resolution, VintageTheme.COBALT)
 
 	if vig_on:
 		vignette_toggle_btn.text = "Вкл"

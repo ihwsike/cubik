@@ -485,6 +485,52 @@ func test_settings_manager_presets_and_clamping() -> void:
 	assert_false(sm.dev_mode_enabled)
 
 
+func test_settings_manager_resolution() -> void:
+	var sm_script := load("res://scripts/core/settings_manager.gd")
+	var full_hd := Vector2i(1920, 1080)
+	assert_eq(sm_script.RESOLUTION_DEFAULT, full_hd)
+	assert_true(sm_script.RESOLUTIONS.has(full_hd))
+	for res: Vector2i in sm_script.RESOLUTIONS:
+		assert_true(res.x <= full_hd.x and res.y <= full_hd.y, "%s must not exceed Full HD" % res)
+
+	var sm: Node = track(sm_script.new())
+	sm.reset_defaults()
+	assert_eq(sm.resolution, full_hd)
+
+	# The choice survives a restart
+	sm.set_resolution(Vector2i(1280, 720))
+	assert_eq(sm.resolution, Vector2i(1280, 720))
+	var sm_reloaded: Node = track(sm_script.new())
+	sm_reloaded.load_settings()
+	assert_eq(sm_reloaded.resolution, Vector2i(1280, 720))
+
+	# Unsupported values fall back to Full HD
+	sm.set_resolution(Vector2i(3840, 2160))
+	assert_eq(sm.resolution, full_hd)
+
+	# Settings files saved before this option existed keep their other values
+	var cfg := ConfigFile.new()
+	cfg.set_value(sm_script.SECTION, "config_version", sm_script.CONFIG_VERSION)
+	cfg.set_value(sm_script.SECTION, "turn_speed", 0.2)
+	cfg.save(sm_script.SETTINGS_PATH)
+	sm.load_settings()
+	assert_eq(sm.resolution, full_hd)
+	assert_eq(sm.turn_speed, 0.2)
+
+	# The menu offers every resolution and its buttons change the setting
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree and tree.root.has_node("SettingsManager"):
+		var sm_global: Node = tree.root.get_node("SettingsManager")
+		var menu: Control = track((load("res://scenes/settings_menu.tscn") as PackedScene).instantiate())
+		tree.root.add_child(menu)
+		assert_eq(menu.resolution_row.get_child_count(), sm_script.RESOLUTIONS.size())
+		(menu.resolution_row.get_child(0) as Button).pressed.emit()
+		assert_eq(sm_global.resolution, sm_script.RESOLUTIONS[0])
+		sm_global.reset_defaults()
+
+	sm.reset_defaults()
+
+
 func test_run_manager_progression_and_endless() -> void:
 	var rm := RunManager.new()
 	assert_eq(rm.current_stage, 1)

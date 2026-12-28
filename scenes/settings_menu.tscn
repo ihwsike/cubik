@@ -68,6 +68,40 @@ layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 10
 
+[node name="ResolutionSection" type="PanelContainer" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox"]
+layout_mode = 2
+
+[node name="Pad" type="MarginContainer" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ResolutionSection"]
+layout_mode = 2
+theme_override_constants/margin_left = 14
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 14
+theme_override_constants/margin_bottom = 12
+
+[node name="ResolutionBox" type="VBoxContainer" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ResolutionSection/Pad"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="TextCol" type="VBoxContainer" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ResolutionSection/Pad/ResolutionBox"]
+layout_mode = 2
+theme_override_constants/separation = 2
+
+[node name="ResolutionTitle" type="Label" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ResolutionSection/Pad/ResolutionBox/TextCol"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.08235294, 0.36862746, 0.3882353, 1)
+theme_override_font_sizes/font_size = 14
+text = "РАЗРЕШЕНИЕ ЭКРАНА"
+
+[node name="ResolutionSub" type="Label" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ResolutionSection/Pad/ResolutionBox/TextCol"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.3647059, 0.25882354, 0.16470589, 1)
+theme_override_font_sizes/font_size = 11
+text = "Размер окна игры • если окно не помещается, включится полный экран"
+
+[node name="ResolutionRow" type="HBoxContainer" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ResolutionSection/Pad/ResolutionBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
 [node name="LubeSection" type="PanelContainer" parent="Center/Card/Pad/VBox/SectionsScroll/SectionsVBox" unique_id=890279198]
 layout_mode = 2
 

@@ -56,6 +56,8 @@ enum OverlayMode {
 @onready var settings_button: Button = $Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/SettingsButton
 @onready var combo_banner: Label = $Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/FormulaCard/VBox/ComboBanner
 @onready var combo_log_label: RichTextLabel = $Root/ComboLogPanel/Pad/VBox/ComboLogLabel
+@onready var combo_log_panel: PanelContainer = $Root/ComboLogPanel
+@onready var boss_avatar_panel: BossAvatarPanel = $Root/BossAvatarPanel
 @onready var settings_menu: SettingsMenu = $Root/SettingsMenu
 @onready var shop_panel: ShopPanel = $Root/ShopPanel
 @onready var result_overlay: PanelContainer = $Root/ResultOverlay
@@ -86,6 +88,9 @@ var _case_sell_bar: HBoxContainer
 var _case_sell_button: Button
 var _selected_case_idx: int = -1
 var _composition_panel: PanelContainer
+var _legend_fold: PaperFold
+var _composition_fold: PaperFold
+var _left_column_tween: Tween
 var _comp_tiles: Dictionary = {}
 var _comp_detail_label: Label
 var _hovered_comp_color: int = -1
@@ -214,6 +219,8 @@ func _ready() -> void:
 
 	get_viewport().size_changed.connect(_update_mat_pads_layout)
 	_update_mat_pads_layout()
+	boss_avatar_panel.visibility_changed.connect(_sync_right_column_positions)
+	boss_avatar_panel.resized.connect(_sync_right_column_positions)
 
 	result_overlay.visible = false
 	_boss_banner.visible = false
@@ -719,6 +726,13 @@ func _build_dynamic_run_ui() -> void:
 	comp_vbox.add_child(_comp_detail_label)
 	call_deferred("_sync_left_column_positions")
 
+	# Both left cards can be crumpled into a title tab. The state lives here, so it survives level changes.
+	_legend_fold = PaperFold.new(legend_panel, legend_title, -2.0)
+	legend_panel.add_child(_legend_fold)
+	_legend_fold.layout_changed.connect(_slide_composition_below_legend)
+	_composition_fold = PaperFold.new(_composition_panel, comp_title, 2.0)
+	_composition_panel.add_child(_composition_fold)
+
 	# HUD-level unpixelated floating popups & passive cube cell hover tooltip.
 	_popups_layer = Control.new()
 	_popups_layer.name = "FloatingPopupsLayer"
@@ -1073,6 +1087,22 @@ func _sync_left_column_positions() -> void:
 	_composition_panel.offset_bottom = _composition_panel.offset_top + _composition_panel.size.y
 
 
+func _slide_composition_below_legend() -> void:
+	var legend_panel := $Root/LegendPanel as PanelContainer
+	if _left_column_tween != null:
+		_left_column_tween.kill()
+	_left_column_tween = create_tween()
+	_left_column_tween.tween_property(_composition_panel, "position:y", legend_panel.position.y + legend_panel.size.y + 8.0, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+
+## The boss card takes the top of the right column and pushes "ПОСЛЕДНИЙ ХОД" below it.
+func _sync_right_column_positions() -> void:
+	var top := boss_avatar_panel.position.y
+	if boss_avatar_panel.visible:
+		top += boss_avatar_panel.size.y + 8.0
+	combo_log_panel.position.y = top
+
+
 func _update_mat_pads_layout() -> void:
 	if _unfold_pad == null or _scramble_pad == null:
 		return
@@ -1187,6 +1217,7 @@ func update_run_stats(run_mgr: RunManager, score: int, target: int, moves_left: 
 			pr_lbl.text = "• Пара (2): 5 × 1"
 			pr_lbl.add_theme_color_override("font_color", VintageTheme.INK_COBALTSLATE)
 
+	boss_avatar_panel.update_from_run(run_mgr, score, target, _last_boss_cube)
 	if run_mgr.is_boss_level():
 		var boss := run_mgr.get_boss_info(run_mgr.current_stage, _last_boss_cube)
 		var disp := run_mgr.get_boss_modifier_display(run_mgr.current_stage, _last_boss_cube)
@@ -1387,6 +1418,9 @@ func animate_score_roll(from_score: int, to_score: int, target: int) -> void:
 	if _score_roll_tween != null and _score_roll_tween.is_valid():
 		_score_roll_tween.kill()
 		_score_roll_tween = null
+
+	if boss_avatar_panel.visible:
+		boss_avatar_panel.set_score(to_score, target)
 
 	if to_score <= from_score or _score_roll_skip:
 		score_label.text = str(to_score)

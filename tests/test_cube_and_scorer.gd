@@ -531,6 +531,124 @@ func test_settings_manager_resolution() -> void:
 	sm.reset_defaults()
 
 
+func test_boss_avatar_panel_hp_follows_score() -> void:
+	if Engine.is_editor_hint():
+		skip("UI scripts are not @tool, run this suite from a running scene")
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	var panel: Control = track((load("res://scenes/boss_avatar_panel.tscn") as PackedScene).instantiate())
+	tree.root.add_child(panel)
+	var rm := RunManager.new()
+
+	# Regular levels have no boss on screen
+	panel.update_from_run(rm, 0, 150)
+	assert_false(panel.visible)
+
+	# Stage boss: name, modifier and full HP equal to the level target
+	rm.current_stage = 2
+	rm.current_level_in_stage = RunManager.LEVELS_PER_STAGE
+	rm.set_stage_modifier_for_test(2, RunManager.MOD_MONOCHROME)
+	panel.update_from_run(rm, 0, 1000)
+	assert_true(panel.visible)
+	assert_eq(panel.name_label.text, "Жёлтая грань")
+	assert_contains(panel.modifier_label.text, "Монохром")
+	assert_eq(panel.hp_label.text, "HP: 1000 / 1000")
+	assert_false(panel.phase_marks.visible)
+
+	# Scoring drains the bar smoothly instead of jumping
+	panel.set_score(400, 1000)
+	assert_eq(panel.hp_bar.value, 1000.0)
+	panel._hp_tween.custom_step(10.0)
+	assert_eq(panel.hp_bar.value, 600.0)
+	assert_eq(panel.hp_label.text, "HP: 600 / 1000")
+
+	# Overkill never goes below zero
+	panel.set_score(1700, 1000)
+	panel._hp_tween.custom_step(10.0)
+	assert_eq(panel.hp_label.text, "HP: 0 / 1000")
+
+	# The next boss starts at full HP straight away
+	panel.update_from_run(rm, 0, 2000)
+	assert_eq(panel.hp_label.text, "HP: 2000 / 2000")
+
+
+func test_boss_avatar_panel_final_boss_phases() -> void:
+	if Engine.is_editor_hint():
+		skip("UI scripts are not @tool, run this suite from a running scene")
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	var panel: Control = track((load("res://scenes/boss_avatar_panel.tscn") as PackedScene).instantiate())
+	tree.root.add_child(panel)
+	var rm := RunManager.new()
+	rm.current_stage = RunManager.MAX_MAIN_STAGE
+	rm.current_level_in_stage = RunManager.LEVELS_PER_STAGE
+
+	panel.update_from_run(rm, 0, 1000)
+	assert_eq(panel.name_label.text, "Великий Скрамбл — Фаза 1/3")
+	assert_contains(panel.modifier_label.text, "Заклинивание")
+	assert_true(panel.phase_marks.visible)
+	assert_eq(panel.phase_marks.get_child_count(), 2)
+
+	# Each mark sits exactly where the HP edge is when that phase starts
+	for i in range(2):
+		var mark := panel.phase_marks.get_child(i) as Control
+		var hp_ratio := mark.anchor_left
+		assert_eq(rm.compute_final_boss_phase(roundi((1.0 - hp_ratio) * 1000.0) - 1, 1000), i + 1)
+		assert_eq(rm.compute_final_boss_phase(roundi((1.0 - hp_ratio) * 1000.0), 1000), i + 2)
+
+	rm.update_final_boss_phase(700, 1000)
+	panel.update_from_run(rm, 700, 1000)
+	assert_eq(panel.name_label.text, "Великий Скрамбл — Фаза 3/3")
+	assert_contains(panel.modifier_label.text, "Слепая зона")
+
+
+func test_paper_fold_collapses_to_title_and_back() -> void:
+	if Engine.is_editor_hint():
+		skip("UI scripts are not @tool, run this suite from a running scene")
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	var panel: PanelContainer = track(PanelContainer.new())
+	panel.custom_minimum_size = Vector2(250, 0)
+	var list := VBoxContainer.new()
+	var title := Label.new()
+	title.text = "КОМБИНАЦИИ"
+	var body := Label.new()
+	body.text = "1\n2\n3\n4\n5"
+	panel.add_child(list)
+	list.add_child(title)
+	list.add_child(body)
+	tree.root.add_child(panel)
+	var fold: Node = load("res://scripts/ui/paper_fold.gd").new(panel, title, -2.0)
+	panel.add_child(fold)
+	panel.reset_size()
+	var open_size := panel.size
+	var open_style := panel.get_theme_stylebox("panel")
+	assert_eq(title.text, "КОМБИНАЦИИ ▾")
+
+	fold.toggle()
+	fold._tween.custom_step(10.0)
+	assert_true(fold.is_folded)
+	assert_false(body.visible)
+	assert_eq(title.text, "КОМБИНАЦИИ ▸")
+	assert_true(panel.size.x < open_size.x and panel.size.y < open_size.y, "Folded card must free space")
+
+	# An impatient double click on the tab must not lose the card's own background
+	fold.toggle()
+	fold.toggle()
+	fold._tween.custom_step(10.0)
+	assert_true(fold.is_folded)
+
+	fold.toggle()
+	fold._tween.custom_step(10.0)
+	assert_false(fold.is_folded)
+	assert_true(body.visible)
+	assert_eq(panel.size, open_size)
+	assert_eq(panel.get_theme_stylebox("panel"), open_style)
+	assert_eq(panel.scale, Vector2.ONE)
+	assert_eq(panel.rotation, 0.0)
+	assert_eq(panel.modulate.a, 1.0)
+
+
 func test_run_manager_progression_and_endless() -> void:
 	var rm := RunManager.new()
 	assert_eq(rm.current_stage, 1)

@@ -5,6 +5,7 @@
 [ext_resource type="Script" uid="uid://6o5gg00qonie" path="res://scripts/ui/game_hud.gd" id="3_tbgi4"]
 [ext_resource type="PackedScene" uid="uid://cvc5m768a5dwn" path="res://scenes/settings_menu.tscn" id="4_jyhfs"]
 [ext_resource type="PackedScene" path="res://scenes/shop_panel.tscn" id="5_tbgi4"]
+[ext_resource type="PackedScene" path="res://scenes/boss_avatar_panel.tscn" id="6_boss"]
 
 [node name="Main" type="Node2D" unique_id=1444073524]
 script = ExtResource("1_sugp2")
@@ -333,6 +334,17 @@ theme_override_font_sizes/bold_font_size = 14
 bbcode_enabled = true
 text = "Сделайте ход"
 fit_content = true
+
+[node name="BossAvatarPanel" parent="HUD/Root" instance=ExtResource("6_boss")]
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -266.0
+offset_top = 108.0
+offset_right = -14.0
+offset_bottom = 314.0
+grow_horizontal = 0
 
 [node name="BottomBar" type="MarginContainer" parent="HUD/Root" unique_id=900704974]
 layout_mode = 0

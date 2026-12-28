@@ -117,7 +117,7 @@ const BOSS_MODIFIER_CATALOG: Dictionary = {
 		"tier_label": "Умеренный",
 		"icon": "🔒",
 		"name": "Заклинивание",
-		"short_desc": "В начале боя 2 случайные клетки получают замки, блокирующие слои через них.",
+		"short_desc": "Две клетки заперты: слои через них не поворачиваются.",
 	},
 	MOD_PERFECTIONISM: {
 		"id": MOD_PERFECTIONISM,
@@ -125,7 +125,7 @@ const BOSS_MODIFIER_CATALOG: Dictionary = {
 		"tier_label": "Умеренный",
 		"icon": "📐",
 		"name": "Перфекционизм",
-		"short_desc": "«Пара (2 рядом)» даёт 0 очков — засчитываются только комбинации от Диагонали / Линии и выше.",
+		"short_desc": "Пары не дают очков, считаются комбинации от трёх клеток.",
 	},
 	MOD_PUFF_PUFF: {
 		"id": MOD_PUFF_PUFF,
@@ -149,7 +149,7 @@ const BOSS_MODIFIER_CATALOG: Dictionary = {
 		"tier_label": "Сложный",
 		"icon": "◐",
 		"name": "Монохром",
-		"short_desc": "Клетки куба чёрно-белые (очки считаются обычно); наклейки и отметки взрыва остаются цветными.",
+		"short_desc": "Куб чёрно-белый, но очки считаются по цветам.",
 	},
 	MOD_BLIND_SPOT: {
 		"id": MOD_BLIND_SPOT,
@@ -564,7 +564,7 @@ func get_boss_modifier_display(stage: int = -1, cube: CubeLogic = null, sticker_
 	if mod_id == MOD_FADING:
 		var fading_cid := int(stage_fading_colors.get(st, COLOR_WHITE))
 		var c_name := get_color_display_name(fading_cid)
-		desc = "Отключает цвет «%s»: 0 очков и ×, наклейки на нём спят (помечается в «СОСТАВЕ КУБА»)." % c_name
+		desc = "Цвет «%s» не приносит очков, наклейки на нём спят." % c_name
 	elif mod_id == MOD_GLUTTONY:
 		var counts := count_total_player_stickers(self, cube)
 		glut_cnt = _resolve_gluttony_sticker_count(st, cube, sticker_override)
@@ -580,8 +580,8 @@ func get_boss_modifier_display(stage: int = -1, cube: CubeLogic = null, sticker_
 			]
 	elif mod_id == MOD_BLIND_SPOT:
 		var bf := int(stage_blind_faces.get(st, CubeLogic.Face.F))
-		var side_str := "левая-передняя (Перед)" if bf == CubeLogic.Face.F else "правая боковая (Право)"
-		desc = "Боковая грань (%s) скрывает цвета под «?» до завершения хода." % side_str
+		var side_str := "Левая" if bf == CubeLogic.Face.F else "Правая"
+		desc = "%s грань скрыта до конца хода." % side_str
 
 	var disp_name := String(def.get("name", ""))
 	var disp_icon := String(def.get("icon", ""))

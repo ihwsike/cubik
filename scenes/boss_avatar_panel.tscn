@@ -20,7 +20,7 @@ layout_mode = 2
 theme_override_constants/separation = 3
 
 [node name="ArtFrame" type="Control" parent="Pad/VBox"]
-custom_minimum_size = Vector2(0, 104)
+custom_minimum_size = Vector2(0, 92)
 layout_mode = 2
 mouse_filter = 2
 
@@ -44,7 +44,7 @@ anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 theme_override_colors/font_color = Color(0.13725491, 0.09019608, 0.050980393, 1)
-theme_override_font_sizes/font_size = 16
+theme_override_font_sizes/font_size = 17
 text = "[АРТ БОССА]"
 horizontal_alignment = 1
 vertical_alignment = 1
@@ -67,10 +67,18 @@ text_overrun_behavior = 3
 
 [node name="ModifierLabel" type="Label" parent="Pad/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 14
 text = "◐ Монохром"
 horizontal_alignment = 1
 text_overrun_behavior = 3
+
+[node name="DescLabel" type="Label" parent="Pad/VBox"]
+custom_minimum_size = Vector2(224, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 12
+text = "Клетки куба чёрно-белые"
+horizontal_alignment = 1
+autowrap_mode = 3
 
 [node name="HpBar" type="ProgressBar" parent="Pad/VBox"]
 custom_minimum_size = Vector2(0, 24)
@@ -108,7 +116,7 @@ anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 theme_override_constants/outline_size = 4
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 14
 text = "HP: 100 / 100"
 horizontal_alignment = 1
 vertical_alignment = 1

@@ -229,11 +229,6 @@ func _start_level(scramble_mode: int) -> void:
 	hud.update_tool_slots(run_manager.tool_slots, _active_tool_slot)
 	hud.update_cube_composition(cube, run_manager)
 	_refresh_scramble_ui()
-	if scramble_mode == ScrambleMode.LIGHT_PRESERVE:
-		hud.show_status_notice("%s • %s" % [
-			run_manager.get_stage_header_text(),
-			run_manager.get_level_name(),
-		], false)
 
 
 func _on_layer_move_requested(is_slice: bool, target_id: int, clockwise: bool) -> void:
@@ -417,8 +412,8 @@ func _execute_layer_move(is_slice: bool, target_id: int, clockwise: bool, epoch:
 			cube_view.set_blind_spot(run_manager.get_blind_spot_face(), false)
 			cube_view.sync_from_cube(cube, run_manager)
 			cube_view.play_boss_phase_transition(to_ph)
-			hud.show_boss_phase_transition(to_ph, run_manager, cube)
-			hud.show_status_notice("👑 %s" % run_manager.get_final_boss_phase_label(to_ph), true)
+			hud.show_boss_phase_transition(run_manager, cube)
+			hud.show_status_notice("Фаза %d из 3" % to_ph, true)
 
 	hud.update_run_stats(run_manager, score, target_score, moves_left, run_manager.get_level_max_moves(), cube)
 	hud.update_cube_composition(cube, run_manager)

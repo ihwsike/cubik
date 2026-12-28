@@ -13,6 +13,7 @@ const HIT_FLASH := Color(1.9, 1.25, 1.15)
 @onready var art_texture: TextureRect = $Pad/VBox/ArtFrame/Body/ArtTexture
 @onready var name_label: Label = $Pad/VBox/NameLabel
 @onready var modifier_label: Label = $Pad/VBox/ModifierLabel
+@onready var desc_label: Label = $Pad/VBox/DescLabel
 @onready var hp_bar: ProgressBar = $Pad/VBox/HpBar
 @onready var phase_marks: Control = $Pad/VBox/HpBar/PhaseMarks
 @onready var hp_label: Label = $Pad/VBox/HpBar/HpLabel
@@ -44,9 +45,10 @@ func update_from_run(run_mgr: RunManager, score: int, target: int, cube: CubeLog
 	if modifier_label.visible:
 		var modifier := RunManager.get_modifier_def(String(disp["id"]))
 		modifier_label.text = "%s %s" % [modifier["icon"], modifier["name"]]
+	desc_label.text = String(disp["desc"])
 	phase_marks.visible = phase > 0
 	var boss_color: Color = disp["boss_color"]
-	placeholder.add_theme_stylebox_override("panel", VintageTheme.make_style(boss_color.lerp(VintageTheme.PARCHMENT_DEEP, 0.55), VintageTheme.INK, 3, 8, Vector2.ZERO, 0))
+	placeholder.add_theme_stylebox_override("panel", VintageTheme.make_flat(boss_color.lerp(VintageTheme.PARCHMENT_DEEP, 0.55)))
 	set_score(score, target)
 
 
@@ -100,16 +102,16 @@ func _place_phase_marks() -> void:
 
 
 func _apply_styles() -> void:
-	add_theme_stylebox_override("panel", VintageTheme.make_style(VintageTheme.PARCHMENT, VintageTheme.INK, 3, 12, Vector2(4, 5), 1))
-	VintageTheme.attach_cartoon_frame(self, true, true, 5.5)
-	name_label.add_theme_font_override("font", VintageTheme.get_bold_font())
+	add_theme_stylebox_override("panel", VintageTheme.make_style(VintageTheme.PARCHMENT, VintageTheme.INK, 2, 12))
+	name_label.add_theme_font_override("font", VintageTheme.FONT_BOLD)
 	name_label.add_theme_color_override("font_color", VintageTheme.INK_CRIMSON)
-	modifier_label.add_theme_font_override("font", VintageTheme.get_semibold_font())
+	modifier_label.add_theme_font_override("font", VintageTheme.FONT_TEXT)
 	modifier_label.add_theme_color_override("font_color", VintageTheme.INK_TEXT)
-	hp_label.add_theme_font_override("font", VintageTheme.get_bold_font())
+	desc_label.add_theme_color_override("font_color", VintageTheme.INK_MUTED)
+	hp_label.add_theme_font_override("font", VintageTheme.FONT_NUMBER)
 	hp_label.add_theme_color_override("font_color", Color("#FFF7E6"))
 	hp_label.add_theme_color_override("font_outline_color", VintageTheme.INK)
-	hp_bar.add_theme_stylebox_override("background", VintageTheme.make_style(VintageTheme.UMBER, VintageTheme.INK, 2, 5, Vector2.ZERO, 0))
-	var fill := VintageTheme.make_style(VintageTheme.TERRACOTTA, VintageTheme.INK, 2, 5, Vector2.ZERO, 0)
+	hp_bar.add_theme_stylebox_override("background", VintageTheme.make_style(VintageTheme.UMBER, VintageTheme.INK, 2, 5, false))
+	var fill := VintageTheme.make_style(VintageTheme.TERRACOTTA, VintageTheme.INK, 2, 5, false)
 	fill.set_content_margin_all(0.0)
 	hp_bar.add_theme_stylebox_override("fill", fill)

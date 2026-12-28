@@ -64,9 +64,6 @@ func _apply_state() -> void:
 	for sibling in _title.get_parent().get_children():
 		if sibling != _title:
 			(sibling as Control).visible = not is_folded
-	var frame := _panel.get_node_or_null("_VintageFrameOverlay") as Control
-	if frame != null:
-		frame.visible = not is_folded
 	if is_folded:
 		# A quick double click can land here twice in a row: keep the card's own style, not the empty one.
 		if not _crumpled_paper.visible:
@@ -96,7 +93,7 @@ func _on_panel_gui_input(event: InputEvent) -> void:
 		toggle()
 
 
-## Ragged scrap of parchment with creases, drawn in place of the card's neat frame.
+## Ragged scrap of parchment with creases, drawn in place of the card's neat edge.
 class _CrumpledPaper extends Control:
 	const EDGE_STEP := 15.0
 	const JITTER: Array[float] = [0.0, 3.2, 0.8, 4.0, 1.6, 2.6, 0.2, 3.6, 1.2]

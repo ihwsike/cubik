@@ -1577,7 +1577,7 @@ func _spawn_cascade_popup(local_pos: Vector2, step: Dictionary) -> void:
 		var g_lbl := Label.new()
 		g_lbl.text = glyph
 		g_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		g_lbl.add_theme_font_override("font", VintageTheme.get_cartoon_number_font())
+		g_lbl.add_theme_font_override("font", VintageTheme.FONT_NUMBER)
 		g_lbl.add_theme_font_size_override("font_size", font_sz)
 		g_lbl.add_theme_color_override("font_color", glow_col)
 		g_lbl.add_theme_color_override("font_shadow_color", Color("#0C0805", 0.94))
@@ -1589,7 +1589,7 @@ func _spawn_cascade_popup(local_pos: Vector2, step: Dictionary) -> void:
 		var c_lbl := Label.new()
 		c_lbl.text = "+%d" % chips_val
 		c_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		VintageTheme.style_chip_label(c_lbl, true, 0)
+		VintageTheme.style_chip_label(c_lbl, true)
 		c_lbl.add_theme_font_size_override("font_size", font_sz + 1)
 		box.add_child(c_lbl)
 
@@ -1597,7 +1597,7 @@ func _spawn_cascade_popup(local_pos: Vector2, step: Dictionary) -> void:
 		var m_lbl := Label.new()
 		m_lbl.text = "+%s×" % Scorer.format_mult(mult_val)
 		m_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		VintageTheme.style_mult_label(m_lbl, true, 0)
+		VintageTheme.style_mult_label(m_lbl, true)
 		m_lbl.add_theme_font_size_override("font_size", font_sz + 1)
 		box.add_child(m_lbl)
 
@@ -1622,7 +1622,7 @@ func _spawn_score_popup(local_pos: Vector2, text: String, color: Color, font_siz
 	lbl.text = text
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lbl.add_theme_font_override("font", VintageTheme.get_cartoon_number_font())
+	lbl.add_theme_font_override("font", VintageTheme.FONT_NUMBER)
 	lbl.add_theme_font_size_override("font_size", font_size)
 	lbl.add_theme_color_override("font_color", color)
 	lbl.add_theme_color_override("font_shadow_color", Color("#0C0805", 0.94))

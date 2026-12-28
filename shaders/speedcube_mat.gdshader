@@ -75,8 +75,8 @@ void fragment() {
 		vec2 floor_p = vec2((uv.x - 0.5) / mix(0.38, 1.0, depth_t) * 9.5, 2.2 / depth_t);
 		float blur_amt = mix(0.40, 0.10, depth_t);
 		float chk = smooth_checker(floor_p, blur_amt);
-		vec3 tile_cream = vec3(0.425, 0.328, 0.225);
-		vec3 tile_espresso = vec3(0.145, 0.095, 0.062);
+		vec3 tile_cream = vec3(0.265, 0.192, 0.128);
+		vec3 tile_espresso = vec3(0.175, 0.120, 0.080);
 		vec3 floor_col = mix(tile_espresso, tile_cream, chk);
 		// Distance cafe haze blending cleanly into wall dado rail
 		float rail = smoothstep(0.018, 0.0, abs(uv.y - horizon_y));
@@ -155,23 +155,14 @@ void fragment() {
 		vec2 rel_cube = px - table_center;
 		vec2 hex_rot = vec2(rel_cube.y, rel_cube.x);
 		float d_hex_outer = abs(sd_hexagon(hex_rot, 136.0));
-		float d_hex_inner = abs(sd_hexagon(hex_rot, 124.0));
-		float hex_ring = smoothstep(2.0, 0.4, d_hex_outer) * 0.34 + smoothstep(1.4, 0.3, d_hex_inner) * 0.18;
+		float hex_ring = smoothstep(2.0, 0.4, d_hex_outer) * 0.26;
 		mat_col = mix(mat_col, vec3(0.82, 0.64, 0.28), hex_ring);
 
-		// Twin recessed vintage Stackmat tactile sockets on bottom-left & bottom-right of mat
-		vec2 lp = rotate2d(px - (table_center + vec2(-134.0, 136.0)), -0.18);
-		vec2 rp = rotate2d(px - (table_center + vec2(134.0, 136.0)), 0.18);
-		float d_palm = min(sd_rounded_box(lp, vec2(74.0, 29.0), 14.0), sd_rounded_box(rp, vec2(74.0, 29.0), 14.0));
-		mat_col = mix(mat_col, vec3(0.038, 0.048, 0.042), smoothstep(1.5, -2.0, d_palm) * 0.68);
-		mat_col = mix(mat_col, vec3(0.76, 0.58, 0.24), smoothstep(1.8, 0.3, abs(d_palm)) * 0.42);
-
-		// Art Deco brass double border + dark ink outline around the cubing mat
+		// Brass border + dark ink outline around the cubing mat
 		float brass_outer = smoothstep(2.8, 0.5, abs(d_mat + 4.0));
-		float brass_inner = smoothstep(1.6, 0.3, abs(d_mat + 11.0)) * 0.65;
 		float ink_edge = smoothstep(2.2, 0.4, abs(d_mat + 0.8));
 		vec3 brass_tone = mix(vec3(0.68, 0.48, 0.18), vec3(0.92, 0.76, 0.38), smoothstep(0.0, 1.0, 0.5 - uv.y + 0.5));
-		mat_col = mix(mat_col, brass_tone, clamp(brass_outer * 0.90 + brass_inner * 0.55, 0.0, 1.0));
+		mat_col = mix(mat_col, brass_tone, brass_outer * 0.90);
 		mat_col = mix(mat_col, vec3(0.11, 0.07, 0.045), ink_edge * 0.95);
 
 		float edge_aa = smoothstep(1.5, -1.0, d_mat);

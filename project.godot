@@ -33,7 +33,8 @@ enabled=PackedStringArray("res://addons/godot_ai/plugin.cfg")
 
 [gui]
 
-theme/custom_font="res://fonts/jost_text.tres"
+theme/custom="res://fonts/pixel_theme.tres"
+theme/custom_font="res://fonts/craft.ttf"
 
 [physics]
 

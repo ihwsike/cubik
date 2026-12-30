@@ -13,6 +13,17 @@ const MAX_COMMAND_QUEUE := 6
 const LEVEL_TRANSITION_SCRAMBLE_MIN := 4
 const LEVEL_TRANSITION_SCRAMBLE_MAX := 6
 
+## Colours of the cafe by stage: light and dark floor tiles and the tint of the walls.
+const STAGE_PALETTES: Array[Dictionary] = [
+	{"tile_light": Color(0.425, 0.328, 0.225), "tile_dark": Color(0.145, 0.095, 0.062), "wall_tint": Color(1.00, 1.00, 1.00)}, # coffee
+	{"tile_light": Color(0.300, 0.440, 0.420), "tile_dark": Color(0.060, 0.135, 0.145), "wall_tint": Color(0.62, 1.02, 1.30)}, # teal
+	{"tile_light": Color(0.500, 0.290, 0.250), "tile_dark": Color(0.185, 0.050, 0.060), "wall_tint": Color(1.10, 0.68, 0.80)}, # cherry
+	{"tile_light": Color(0.370, 0.440, 0.240), "tile_dark": Color(0.075, 0.135, 0.065), "wall_tint": Color(0.72, 1.10, 0.86)}, # olive
+	{"tile_light": Color(0.330, 0.400, 0.540), "tile_dark": Color(0.065, 0.085, 0.180), "wall_tint": Color(0.60, 0.90, 1.70)}, # night blue
+	{"tile_light": Color(0.450, 0.330, 0.500), "tile_dark": Color(0.140, 0.065, 0.180), "wall_tint": Color(0.92, 0.76, 1.66)}, # plum
+	{"tile_light": Color(0.560, 0.420, 0.160), "tile_dark": Color(0.060, 0.050, 0.050), "wall_tint": Color(0.72, 0.68, 0.70)}, # black and gold
+]
+
 @onready var felt_background: ColorRect = $FeltBackground
 @onready var cube_stage: Node2D = $CubeStage
 @onready var cube_view: CubeView = $CubeStage/CubeView
@@ -37,6 +48,11 @@ var _mat_shader_mat: ShaderMaterial
 var _film_overlay_rect: ColorRect
 var _film_shader_mat: ShaderMaterial
 var _glove_cursor: GloveCursor
+var _dust: CPUParticles2D
+var _backdrop: SceneryBackdrop
+var _scenery_tween: Tween
+var _palette_tween: Tween
+var _shown_stage := 0
 var _shake_amp := 0.0
 var _shake_decay := 12.0
 var _shake_time := 0.0
@@ -49,6 +65,10 @@ var _free_workshop_pick := false
 func _ready() -> void:
 	_rng.randomize()
 	_setup_speedcube_mat()
+	_setup_dust()
+	_backdrop = SceneryBackdrop.new()
+	_backdrop.z_index = felt_background.z_index - 1
+	add_child(_backdrop)
 	_center_cube_stage()
 	get_viewport().size_changed.connect(_center_cube_stage)
 	_setup_pixelation_layer()
@@ -69,6 +89,7 @@ func _ready() -> void:
 	cube_view.cell_hover_info_changed.connect(hud.show_cell_tooltip)
 	cube_view.shake_requested.connect(trigger_screen_shake)
 	cube_view.set_popups_layer(hud.get_popups_layer())
+	hud.boss_avatar_panel.scenery_changed.connect(_on_scenery_changed)
 
 	hud.reset_requested.connect(_on_reset_requested)
 	hud.next_round_requested.connect(_on_next_round_requested)
@@ -163,9 +184,12 @@ func _unhandled_input(event: InputEvent) -> void:
 func _center_cube_stage() -> void:
 	var vp := get_viewport_rect().size
 	cube_view.position = Vector2(vp.x * 0.5, vp.y * 0.56)
+	_dust.position = vp * 0.5
+	_dust.emission_rect_extents = vp * 0.5
 	if felt_background != null:
 		felt_background.position = Vector2.ZERO
 		felt_background.size = vp
+		_backdrop.set_room_size(vp)
 		if _mat_shader_mat != null:
 			_mat_shader_mat.set_shader_parameter("view_size", vp)
 	if _film_shader_mat != null:
@@ -210,6 +234,7 @@ func _start_level(scramble_mode: int) -> void:
 	run_manager.snapshot_boss_gluttony_stickers(cube)
 	target_score = run_manager.get_target_score(-1, -1, cube)
 
+	_show_stage_colors(run_manager.current_stage)
 	cube_view.set_unfolded(false)
 	cube_view.set_color_hover_highlight(-1)
 	cube_view.clear_highlights()
@@ -229,6 +254,8 @@ func _start_level(scramble_mode: int) -> void:
 	hud.update_tool_slots(run_manager.tool_slots, _active_tool_slot)
 	hud.update_cube_composition(cube, run_manager)
 	_refresh_scramble_ui()
+	if scramble_mode == ScrambleMode.LIGHT_PRESERVE:
+		hud.show_status_notice(run_manager.get_level_name(), false)
 
 
 func _on_layer_move_requested(is_slice: bool, target_id: int, clockwise: bool) -> void:
@@ -378,11 +405,11 @@ func _execute_layer_move(is_slice: bool, target_id: int, clockwise: bool, epoch:
 			if bool(s.get("had_sticker", false)):
 				stripped_count += 1
 		if stripped_count > 0:
-			hud.show_status_notice("⚡ Разряд Молнии сорвал наклеек: %d!" % stripped_count, true)
+			hud.show_status_notice("Разряд Молнии сорвал наклеек: %d!" % stripped_count, true)
 		else:
-			hud.show_status_notice("⚡ Финальный разряд Молнии (сгорела)", false)
+			hud.show_status_notice("Финальный разряд Молнии (сгорела)", false)
 	elif explosions.is_empty() and not expired_cells.is_empty():
-		hud.show_status_notice("💎 Призма исчерпала прочность (10 х.)", false)
+		hud.show_status_notice("Призма исчерпала прочность (10 х.)", false)
 	elif explosions.is_empty() and not suppressed.is_empty():
 		if run_manager.is_stickers_disabled():
 			hud.show_status_notice("📡 ЭМИ-помехи: эффекты наклеек отключены", true)
@@ -393,7 +420,7 @@ func _execute_layer_move(is_slice: bool, target_id: int, clockwise: bool, epoch:
 		await cube_view.play_masochist_triggers(masochist_triggers)
 		if epoch != _run_epoch:
 			return
-		hud.show_status_notice("🎭 Мазохист сработал (×%d): +%d ход и +%d «Перемешать»!" % [
+		hud.show_status_notice("Мазохист сработал (×%d): +%d ход и +%d «Перемешать»!" % [
 			masochist_triggers.size(),
 			masochist_triggers.size(),
 			masochist_triggers.size(),
@@ -412,8 +439,8 @@ func _execute_layer_move(is_slice: bool, target_id: int, clockwise: bool, epoch:
 			cube_view.set_blind_spot(run_manager.get_blind_spot_face(), false)
 			cube_view.sync_from_cube(cube, run_manager)
 			cube_view.play_boss_phase_transition(to_ph)
-			hud.show_boss_phase_transition(run_manager, cube)
-			hud.show_status_notice("Фаза %d из 3" % to_ph, true)
+			hud.show_boss_phase_transition(to_ph, run_manager, cube)
+			hud.show_status_notice("👑 %s" % run_manager.get_final_boss_phase_label(to_ph), true)
 
 	hud.update_run_stats(run_manager, score, target_score, moves_left, run_manager.get_level_max_moves(), cube)
 	hud.update_cube_composition(cube, run_manager)
@@ -691,12 +718,12 @@ func _on_shop_tool_buy_requested(tool_id: String) -> void:
 	hud.update_tool_slots(run_manager.tool_slots, _active_tool_slot)
 	var msg := ""
 	if tool_id == RunManager.WORKSHOP_TWEEZERS:
-		msg = "🧲 Магнитный пинцет добавлен в слот инструментов (%d/%d)!" % [
+		msg = "Магнитный пинцет добавлен в слот инструментов (%d/%d)!" % [
 			run_manager.tool_slots.size(),
 			RunManager.MAX_TOOL_SLOTS,
 		]
 	else:
-		msg = "🔧 Скребок добавлен в слот инструментов (%d/%d)!" % [
+		msg = "Скребок добавлен в слот инструментов (%d/%d)!" % [
 			run_manager.tool_slots.size(),
 			RunManager.MAX_TOOL_SLOTS,
 		]
@@ -724,9 +751,9 @@ func _on_tool_slot_clicked(slot_index: int) -> void:
 	_workshop_opened_from_shop = from_shop
 	var prompt := ""
 	if tool_id == RunManager.WORKSHOP_TWEEZERS:
-		prompt = "🧲 Магнитный пинцет: выберите 2 соседние клетки на одной грани (ПКМ/Esc — отмена)"
+		prompt = "Магнитный пинцет: выберите 2 соседние клетки на одной грани (ПКМ/Esc — отмена)"
 	else:
-		prompt = "🔧 Скребок: ПКМ/WASD — крутить • ЛКМ по клетке куба"
+		prompt = "Скребок: ПКМ/WASD — крутить • ЛКМ по клетке куба"
 	if from_shop:
 		hud.set_shop_hidden_for_workshop_pick(true, prompt)
 	else:
@@ -748,11 +775,11 @@ func _on_workshop_pick_requested(tool_id: String, color_id: int) -> void:
 	var prompt := ""
 	match tool_id:
 		RunManager.WORKSHOP_PLATE:
-			prompt = "🎨 Пластина (%s): ПКМ/WASD — крутить • ЛКМ — покрасить клетку" % c_name
+			prompt = "Пластина (%s): ПКМ/WASD — крутить • ЛКМ — покрасить клетку" % c_name
 		RunManager.WORKSHOP_CORNER:
 			prompt = "🧱 Уголок 3×1 (%s): ПКМ/WASD — крутить • ЛКМ по углу" % c_name
 		_:
-			prompt = "🔧 Скребок: ПКМ/WASD — крутить • ЛКМ по клетке"
+			prompt = "Скребок: ПКМ/WASD — крутить • ЛКМ по клетке"
 	hud.set_shop_hidden_for_workshop_pick(true, prompt)
 	cube_view.set_workshop_pick_mode(true, tool_id, color_id)
 
@@ -781,7 +808,7 @@ func _on_workshop_cell_requested(tool_id: String, face: int, cell_index: int) ->
 				else:
 					cube_view.set_controls_enabled(true)
 				return
-			msg = "🎨 Пластина: клетка перекрашена в «%s»!" % RunManager.get_color_display_name(_pending_workshop_color)
+			msg = "Пластина: клетка перекрашена в «%s»!" % RunManager.get_color_display_name(_pending_workshop_color)
 			if not was_free:
 				hud.mark_workshop_purchased(tool_id)
 		RunManager.WORKSHOP_CORNER:
@@ -809,12 +836,12 @@ func _on_workshop_cell_requested(tool_id: String, face: int, cell_index: int) ->
 				hud.update_tool_slots(run_manager.tool_slots, -1)
 				return
 			if String(res.get("mode", "")) == "sell_sticker":
-				msg = "🔧 Скребок продал «%s» (+%d мон.)" % [String(res.get("name", "Наклейка")), int(res.get("coins", 0))]
+				msg = "Скребок продал «%s» (+%d мон.)" % [String(res.get("name", "Наклейка")), int(res.get("coins", 0))]
 				var bonus_scr := int(res.get("bonus_scrambles", 0))
 				if bonus_scr > 0:
 					msg += " и +%d «Перемешать»!" % bonus_scr
 			else:
-				msg = "🔧 Скребок стёр цвет клетки в пустой чёрный квадрат!"
+				msg = "Скребок стёр цвет клетки в пустой чёрный квадрат!"
 		_:
 			return
 
@@ -851,7 +878,7 @@ func _on_tweezers_swap_requested(face: int, idx_a: int, idx_b: int) -> void:
 		_refresh_scramble_ui()
 		return
 
-	var msg := "🧲 Магнитный пинцет: соседние клетки поменялись местами без траты хода!"
+	var msg := "Магнитный пинцет: соседние клетки поменялись местами без траты хода!"
 	cube_view.play_tweezers_swap(cube, face, idx_a, idx_b, run_manager)
 	hud.update_tool_slots(run_manager.tool_slots, -1)
 	_refresh_scramble_ui()
@@ -905,7 +932,7 @@ func _on_sell_case_sticker_requested(slot_index: int) -> void:
 
 
 func _apply_sell_ui_refresh(res: Dictionary) -> void:
-	var msg := "💰 Продано «%s» (+%d мон.)" % [String(res.get("name", "Наклейка")), int(res.get("coins", 0))]
+	var msg := "Продано «%s» (+%d мон.)" % [String(res.get("name", "Наклейка")), int(res.get("coins", 0))]
 	var bonus_scr := int(res.get("bonus_scrambles", 0))
 	if bonus_scr > 0:
 		msg += " и +%d «Перемешать» (%d/%d)!" % [bonus_scr, run_manager.current_scrambles, run_manager.max_scrambles]
@@ -1003,7 +1030,7 @@ func _on_dev_pick_workshop_requested(tool_id: String, color_id: int) -> void:
 	if tool_id == RunManager.WORKSHOP_CORNER:
 		prompt = "🧱 [Dev] Уголок 3×1 (%s): кликните по углу куба (Esc — отмена)" % c_name
 	else:
-		prompt = "🎨 [Dev] Пластина (%s): кликните по клетке куба (Esc — отмена)" % c_name
+		prompt = "[Dev] Пластина (%s): кликните по клетке куба (Esc — отмена)" % c_name
 	if _workshop_opened_from_shop:
 		hud.set_shop_hidden_for_workshop_pick(true, prompt)
 	else:
@@ -1103,6 +1130,7 @@ func _sync_visual_settings() -> void:
 			hud.offset = Vector2.ZERO
 		if _film_overlay_rect != null:
 			_film_overlay_rect.visible = bool(sm.vignette_enabled)
+		_dust.visible = bool(sm.vignette_enabled)
 	else:
 		_on_pixelation_changed(1.0)
 		if _film_overlay_rect != null:
@@ -1118,6 +1146,67 @@ func _setup_speedcube_mat() -> void:
 		_mat_shader_mat.shader = mat_shader
 		felt_background.material = _mat_shader_mat
 		felt_background.color = Color.WHITE
+		_mat_shader_mat.set_shader_parameter("scenery", 0.0)
+
+
+## Square motes drifting through the window light, behind the cube and the cards.
+## A boss turns the cafe around the table into its own place, after the boss the cafe comes back.
+func _on_scenery_changed(scenery: BossScenery) -> void:
+	if _scenery_tween != null:
+		_scenery_tween.kill()
+	if scenery != null:
+		_backdrop.show_room_of(scenery)
+		_mat_shader_mat.set_shader_parameter("wood_tint", scenery.wood_tint)
+		_mat_shader_mat.set_shader_parameter("felt_tint", scenery.felt_tint)
+	_dust.color = scenery.dust_color if scenery != null else Color.WHITE
+	_dust.gravity = scenery.dust_drift if scenery != null else Vector2.ZERO
+	_scenery_tween = create_tween()
+	_scenery_tween.tween_method(func(share: float) -> void:
+		_mat_shader_mat.set_shader_parameter("scenery", share)
+	, float(_mat_shader_mat.get_shader_parameter("scenery")), 0.0 if scenery == null else 1.0, 0.9).set_trans(Tween.TRANS_SINE)
+	if scenery == null:
+		_scenery_tween.tween_callback(_backdrop.show_room_of.bind(null))
+
+
+## Every stage has its own checkered floor and walls. After the last palette they start over.
+func _show_stage_colors(stage: int) -> void:
+	if stage == _shown_stage or _mat_shader_mat == null:
+		return
+	var palette: Dictionary = STAGE_PALETTES[(stage - 1) % STAGE_PALETTES.size()]
+	# Behind the scenery of a boss nobody sees the change; otherwise the colours flow over.
+	var is_hidden := _shown_stage == 0 or float(_mat_shader_mat.get_shader_parameter("scenery")) > 0.5
+	_shown_stage = stage
+	if _palette_tween != null:
+		_palette_tween.kill()
+	_palette_tween = create_tween().set_parallel(true)
+	for key: String in palette:
+		var color: Color = palette[key]
+		var to := Vector3(color.r, color.g, color.b)
+		if is_hidden:
+			_mat_shader_mat.set_shader_parameter(key, to)
+		_palette_tween.tween_property(_mat_shader_mat, "shader_parameter/" + key, to, 1.2).set_trans(Tween.TRANS_SINE)
+
+
+func _setup_dust() -> void:
+	_dust = CPUParticles2D.new()
+	_dust.name = "DustMotes"
+	_dust.z_index = -9
+	_dust.amount = 46
+	_dust.lifetime = 10.0
+	_dust.preprocess = 10.0
+	_dust.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	_dust.direction = Vector2(1.0, -0.4)
+	_dust.spread = 40.0
+	_dust.gravity = Vector2.ZERO
+	_dust.initial_velocity_min = 3.0
+	_dust.initial_velocity_max = 10.0
+	_dust.scale_amount_min = 1.2
+	_dust.scale_amount_max = 3.0
+	var fade := Gradient.new()
+	fade.offsets = PackedFloat32Array([0.0, 0.25, 0.75, 1.0])
+	fade.colors = PackedColorArray([Color("#FFD98A", 0.0), Color("#FFD98A", 0.55), Color("#FFD98A", 0.40), Color("#FFD98A", 0.0)])
+	_dust.color_ramp = fade
+	add_child(_dust)
 
 
 func _setup_pixelation_layer() -> void:

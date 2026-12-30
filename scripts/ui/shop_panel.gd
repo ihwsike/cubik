@@ -1,8 +1,8 @@
 class_name ShopPanel
 extends Control
 ## Between-level 1930s Vintage Speedcuber Kiosk ("Лавка спидкубера"):
-## striped wavy cloth awning, timber display shelves with compact showcase items,
-## and click-to-inspect countertop panel for full descriptions and purchase.
+## striped cloth awning, a show case with four lit niches, a click-to-inspect card
+## with the full description and the buy button, and a counter with the player's case.
 
 signal buy_requested(sticker_id: String)
 signal pigment_buy_requested(color_id: int)
@@ -43,24 +43,28 @@ var _insp_icon_holder: Control
 var _insp_title_label: Label
 var _insp_rarity_badge: PanelContainer
 var _insp_rarity_label: Label
+var _insp_price_badge: PanelContainer
+var _insp_price_label: Label
+var _insp_price_coin: Control
 var _insp_desc_label: Label
 var _insp_note_label: Label
+var _insp_zone: TextureRect
+var _insp_facts: HBoxContainer
 var _insp_buy_button: Button
 
-var _insp_sticker_icon: _StickerShopIcon
-var _insp_pigment_icon: _PigmentShopIcon
-var _insp_polish_icon: _PolishShopIcon
-var _insp_plate_icon: _WorkshopShopIcon
-var _insp_corner_icon: _WorkshopShopIcon
-var _insp_scraper_icon: _WorkshopShopIcon
-var _insp_tweezers_icon: _WorkshopShopIcon
+var _insp_sticker_icon: ItemIcons.Icon
+var _insp_pigment_icon: ItemIcons.Icon
+var _insp_polish_icon: ItemIcons.Icon
+var _insp_plate_icon: ItemIcons.Icon
+var _insp_corner_icon: ItemIcons.Icon
+var _insp_scraper_icon: ItemIcons.Icon
+var _insp_tweezers_icon: ItemIcons.Icon
 
 var _boss_preview_box: PanelContainer
 var _boss_preview_swatch: ColorRect
 var _boss_preview_label: Label
 var _sell_box: PanelContainer
-var _sell_list: HFlowContainer
-var _sell_empty_label: Label
+var _sell_list: HBoxContainer
 var _sell_cube_pick_btn: Button
 
 var _offered_sticker_id: String = StickerManager.ID_ROOK
@@ -103,419 +107,456 @@ func _build_ui() -> void:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(center)
 
-	# Outer Kiosk Cabinet Frame (strict fixed size so switching items never jumps layout)
+	# Kiosk frame (strict fixed size so switching items never jumps layout)
 	_card = PanelContainer.new()
 	_card.name = "Card"
-	_card.custom_minimum_size = Vector2(1068, 580)
+	_card.custom_minimum_size = Vector2(1068, 608)
 	_card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_card.add_theme_stylebox_override("panel", VintageTheme.make_style(VintageTheme.PARCHMENT, VintageTheme.INK, 2, 12))
+	_card.add_theme_stylebox_override("panel", VintageTheme.make_style(ShopDecor.WOOD_DARK, VintageTheme.INK, 3, 6, Vector2(5, 6), 1))
 	center.add_child(_card)
+	_card.add_child(ShopDecor.Body.new())
 
 	var outer_vbox := VBoxContainer.new()
 	outer_vbox.add_theme_constant_override("separation", 0)
 	_card.add_child(outer_vbox)
+	outer_vbox.add_child(_build_header())
 
-	# --- 1. Striped 1930s Fabric Awning + Signboard Header ---
-	var awning_wrap := Control.new()
-	awning_wrap.name = "AwningHeader"
-	awning_wrap.custom_minimum_size = Vector2(0, 74)
-	awning_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	outer_vbox.add_child(awning_wrap)
+	var body_pad := ShopDecor.margins(16, 4, 16, 5)
+	outer_vbox.add_child(body_pad)
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 9)
+	body_pad.add_child(vbox)
 
-	var awning_art := _KioskAwningControl.new()
-	awning_art.set_anchors_preset(Control.PRESET_FULL_RECT)
-	awning_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	awning_wrap.add_child(awning_art)
+	var main_row := HBoxContainer.new()
+	main_row.name = "KioskMainRow"
+	main_row.add_theme_constant_override("separation", 14)
+	vbox.add_child(main_row)
+	main_row.add_child(_build_show_case())
 
-	var hdr_margin := MarginContainer.new()
-	hdr_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	hdr_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hdr_margin.add_theme_constant_override("margin_left", 18)
-	hdr_margin.add_theme_constant_override("margin_right", 18)
-	hdr_margin.add_theme_constant_override("margin_top", 8)
-	hdr_margin.add_theme_constant_override("margin_bottom", 28)
-	awning_wrap.add_child(hdr_margin)
+	var right_col := VBoxContainer.new()
+	right_col.custom_minimum_size = Vector2(368, 360)
+	right_col.add_theme_constant_override("separation", 8)
+	main_row.add_child(right_col)
+	right_col.add_child(_build_inspector())
+	right_col.add_child(_build_boss_board())
 
+	vbox.add_child(_build_case_tray())
+
+	_status_label = Label.new()
+	_status_label.custom_minimum_size = Vector2(0, 16)
+	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	ShopDecor.style_label(_status_label, ShopDecor.CREAM_TEXT, VintageTheme.SIZE_SMALL, true)
+	vbox.add_child(_status_label)
+	vbox.add_child(_build_footer())
+
+
+## The awning with the signboard, coins and case counter.
+func _build_header() -> Control:
+	var header_wrap := Control.new()
+	header_wrap.name = "AwningHeader"
+	header_wrap.custom_minimum_size = Vector2(0, 62)
+	header_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header_wrap.z_index = 1 # hangs over the show case
+	var awning := ShopDecor.Awning.new()
+	awning.set_anchors_preset(Control.PRESET_FULL_RECT)
+	awning.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header_wrap.add_child(awning)
+
+	var pad := ShopDecor.margins(14, 0, 14, 16)
+	pad.set_anchors_preset(Control.PRESET_FULL_RECT)
+	header_wrap.add_child(pad)
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 10)
-	header.alignment = BoxContainer.ALIGNMENT_CENTER
-	hdr_margin.add_child(header)
-
+	pad.add_child(header)
 	var left_spacer := Control.new()
 	left_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(left_spacer)
 
-	# Mounted Wooden Signboard Plaque
-	var sign_plaque := PanelContainer.new()
-	sign_plaque.name = "KioskSignPlaque"
-	sign_plaque.add_theme_stylebox_override("panel", VintageTheme.make_style(Color("#3C2415")))
-	header.add_child(sign_plaque)
-
-	var sign_pad := MarginContainer.new()
-	sign_pad.add_theme_constant_override("margin_left", 22)
-	sign_pad.add_theme_constant_override("margin_right", 22)
-	sign_pad.add_theme_constant_override("margin_top", 4)
-	sign_pad.add_theme_constant_override("margin_bottom", 4)
-	sign_plaque.add_child(sign_pad)
-
 	var title := Label.new()
 	title.text = "ЛАВКА СПИДКУБЕРА"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_override("font", VintageTheme.FONT_NUMBER)
-	title.add_theme_font_size_override("font_size", VintageTheme.SIZE_XL)
-	title.add_theme_color_override("font_color", Color("#FCE6A8"))
-	sign_pad.add_child(title)
+	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	VintageTheme.style_title_plaque(title)
+	header.add_child(title)
 
 	var right_pills := HBoxContainer.new()
 	right_pills.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right_pills.alignment = BoxContainer.ALIGNMENT_END
 	right_pills.add_theme_constant_override("separation", 8)
 	header.add_child(right_pills)
+	_coins_label = _add_header_pill(right_pills, VintageTheme.INK_GOLD, ShopDecor.Coin.new(20.0))
+	_coins_label.tooltip_text = "Монеты"
+	_case_label = _add_header_pill(right_pills, VintageTheme.INK_TEAL)
+	return header_wrap
 
-	var coins_pill := PanelContainer.new()
-	coins_pill.add_theme_stylebox_override("panel", VintageTheme.make_style(VintageTheme.PARCHMENT, VintageTheme.INK, 2, 8))
-	right_pills.add_child(coins_pill)
 
-	var coins_pad := MarginContainer.new()
-	coins_pad.add_theme_constant_override("margin_left", 10)
-	coins_pad.add_theme_constant_override("margin_right", 10)
-	coins_pad.add_theme_constant_override("margin_top", 3)
-	coins_pad.add_theme_constant_override("margin_bottom", 3)
-	coins_pill.add_child(coins_pad)
+func _add_header_pill(parent: Control, color: Color, icon: Control = null) -> Label:
+	var pill := PanelContainer.new()
+	pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pill.add_theme_stylebox_override("panel", VintageTheme.make_style(VintageTheme.PARCHMENT, VintageTheme.INK, 2, 8, Vector2(2, 3), 1))
+	parent.add_child(pill)
+	var pad := ShopDecor.margins(10, 5, 10, 5)
+	pill.add_child(pad)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	pad.add_child(row)
+	if icon != null:
+		row.add_child(icon)
+	var lbl := Label.new()
+	ShopDecor.style_label(lbl, color, VintageTheme.SIZE_BODY)
+	row.add_child(lbl)
+	return lbl
 
-	_coins_label = Label.new()
-	_coins_label.text = "Монеты: 4"
-	_coins_label.add_theme_font_override("font", VintageTheme.FONT_BOLD)
-	_coins_label.add_theme_font_size_override("font_size", VintageTheme.SIZE_M)
-	_coins_label.add_theme_color_override("font_color", VintageTheme.INK_GOLD)
-	coins_pad.add_child(_coins_label)
 
-	var case_pill := PanelContainer.new()
-	case_pill.add_theme_stylebox_override("panel", VintageTheme.make_style(VintageTheme.PARCHMENT, VintageTheme.INK, 2, 8))
-	right_pills.add_child(case_pill)
+func _build_show_case() -> Control:
+	var cabinet := PanelContainer.new()
+	cabinet.name = "WoodenShowcaseCabinet"
+	cabinet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cabinet.custom_minimum_size = Vector2(652, 360)
+	cabinet.add_theme_stylebox_override("panel", VintageTheme.make_style(ShopDecor.WOOD_DARK, VintageTheme.INK, 3, 6, Vector2(4, 5), 1))
+	VintageTheme.attach_cartoon_frame(cabinet, false, true, 2.0)
+	var pad := ShopDecor.margins(16, 14, 16, 8)
+	cabinet.add_child(pad)
+	var shelves := GridContainer.new()
+	shelves.columns = 2
+	shelves.add_theme_constant_override("h_separation", 16)
+	shelves.add_theme_constant_override("v_separation", 8)
+	pad.add_child(shelves)
 
-	var case_pad := MarginContainer.new()
-	case_pad.add_theme_constant_override("margin_left", 10)
-	case_pad.add_theme_constant_override("margin_right", 10)
-	case_pad.add_theme_constant_override("margin_top", 3)
-	case_pad.add_theme_constant_override("margin_bottom", 3)
-	case_pill.add_child(case_pad)
-
-	_case_label = Label.new()
-	_case_label.text = "Кейс: 0 / 3"
-	_case_label.add_theme_font_override("font", VintageTheme.FONT_BOLD)
-	_case_label.add_theme_font_size_override("font_size", VintageTheme.SIZE_M)
-	_case_label.add_theme_color_override("font_color", VintageTheme.INK_TEAL)
-	case_pad.add_child(_case_label)
-
-	# --- 2. Main Kiosk Body: Timber Shelves + Interactive Counter Inspector ---
-	var body_pad := MarginContainer.new()
-	body_pad.add_theme_constant_override("margin_left", 16)
-	body_pad.add_theme_constant_override("margin_right", 16)
-	body_pad.add_theme_constant_override("margin_top", 8)
-	body_pad.add_theme_constant_override("margin_bottom", 16)
-	outer_vbox.add_child(body_pad)
-
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 8)
-	body_pad.add_child(vbox)
-
-	var main_row := HBoxContainer.new()
-	main_row.name = "KioskMainRow"
-	main_row.add_theme_constant_override("separation", 12)
-	vbox.add_child(main_row)
-
-	# LEFT ZONE: Timber Display Case with 2 Wooden Shelves (4 signed category slots)
-	var showcase_cabinet := PanelContainer.new()
-	showcase_cabinet.name = "WoodenShowcaseCabinet"
-	showcase_cabinet.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	showcase_cabinet.size_flags_vertical = Control.SIZE_FILL
-	showcase_cabinet.custom_minimum_size = Vector2(656, 348)
-	showcase_cabinet.add_theme_stylebox_override("panel", VintageTheme.make_style(Color("#5E3A20"), VintageTheme.INK, 2, 12))
-	main_row.add_child(showcase_cabinet)
-
-	var wood_bg := _TimberCabinetBackground.new()
-	wood_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	showcase_cabinet.add_child(wood_bg)
-
-	var cab_pad := MarginContainer.new()
-	cab_pad.add_theme_constant_override("margin_left", 14)
-	cab_pad.add_theme_constant_override("margin_right", 14)
-	cab_pad.add_theme_constant_override("margin_top", 8)
-	cab_pad.add_theme_constant_override("margin_bottom", 10)
-	showcase_cabinet.add_child(cab_pad)
-
-	var shelves_vbox := VBoxContainer.new()
-	shelves_vbox.add_theme_constant_override("separation", 5)
-	cab_pad.add_child(shelves_vbox)
-
-	var shelf1_row := HBoxContainer.new()
-	shelf1_row.add_theme_constant_override("separation", 12)
-	shelves_vbox.add_child(shelf1_row)
-
-	_shelf_slots["stickers"] = _build_shelf_slot(shelf1_row, "stickers", {
-		"sticker": _StickerShopIcon.new(),
+	_shelf_slots["stickers"] = _build_shelf_slot(shelves, "stickers", {"sticker": ItemIcons.Icon.new()})
+	_shelf_slots["paint"] = _build_shelf_slot(shelves, "paint", {
+		"pigment": ItemIcons.Icon.new("pigment"),
+		"plate": ItemIcons.Icon.new(RunManager.WORKSHOP_PLATE),
 	})
-	var plate_ic := _WorkshopShopIcon.new()
-	plate_ic.set_mode(RunManager.WORKSHOP_PLATE)
-	_shelf_slots["paint"] = _build_shelf_slot(shelf1_row, "paint", {
-		"pigment": _PigmentShopIcon.new(),
-		"plate": plate_ic,
+	_shelf_slots["tools"] = _build_shelf_slot(shelves, "tools", {
+		"scraper": ItemIcons.Icon.new(RunManager.WORKSHOP_SCRAPER),
+		"tweezers": ItemIcons.Icon.new(RunManager.WORKSHOP_TWEEZERS),
 	})
-
-	# Wooden Shelf Ledge 1
-	shelves_vbox.add_child(_WoodenShelfLedge.new())
-
-	var shelf2_row := HBoxContainer.new()
-	shelf2_row.add_theme_constant_override("separation", 12)
-	shelves_vbox.add_child(shelf2_row)
-
-	var scraper_ic := _WorkshopShopIcon.new()
-	scraper_ic.set_mode(RunManager.WORKSHOP_SCRAPER)
-	var tweezers_ic := _WorkshopShopIcon.new()
-	tweezers_ic.set_mode(RunManager.WORKSHOP_TWEEZERS)
-	_shelf_slots["tools"] = _build_shelf_slot(shelf2_row, "tools", {
-		"scraper": scraper_ic,
-		"tweezers": tweezers_ic,
+	_shelf_slots["parts"] = _build_shelf_slot(shelves, "parts", {
+		"polish": ItemIcons.Icon.new("polish"),
+		"corner": ItemIcons.Icon.new(RunManager.WORKSHOP_CORNER),
 	})
-	var corner_ic := _WorkshopShopIcon.new()
-	corner_ic.set_mode(RunManager.WORKSHOP_CORNER)
-	_shelf_slots["parts"] = _build_shelf_slot(shelf2_row, "parts", {
-		"polish": _PolishShopIcon.new(),
-		"corner": corner_ic,
-	})
+	return cabinet
 
-	# Wooden Shelf Ledge 2
-	shelves_vbox.add_child(_WoodenShelfLedge.new())
 
-	# RIGHT ZONE: Interactive Counter Inspector + Boss Preview (strict fixed dimensions)
-	var right_col := VBoxContainer.new()
-	right_col.custom_minimum_size = Vector2(368, 348)
-	right_col.size_flags_vertical = Control.SIZE_FILL
-	right_col.add_theme_constant_override("separation", 8)
-	main_row.add_child(right_col)
+func _build_shelf_slot(parent: Control, category_key: String, icon_map: Dictionary) -> Dictionary:
+	var slot_wrap := Control.new()
+	slot_wrap.name = "ShelfSlotWrap_%s" % category_key
+	slot_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slot_wrap.custom_minimum_size = Vector2(296, 178)
+	slot_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(slot_wrap)
 
+	var btn := Button.new()
+	btn.name = "ShelfSlotBtn_%s" % category_key
+	btn.set_anchors_preset(Control.PRESET_FULL_RECT)
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	for state in ["normal", "hover", "pressed"]:
+		btn.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	btn.pressed.connect(func() -> void:
+		_select_shelf_item(category_key, true)
+	)
+	slot_wrap.add_child(btn)
+	VintageTheme.attach_rubber_hose(btn, 1.012)
+
+	var niche := ShopDecor.Niche.new()
+	niche.set_anchors_preset(Control.PRESET_FULL_RECT)
+	btn.add_child(niche)
+	btn.mouse_entered.connect(func() -> void: niche.hovered = true)
+	btn.mouse_exited.connect(func() -> void: niche.hovered = false)
+
+	var goods := Control.new()
+	goods.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	goods.size = Vector2(98, 98)
+	goods.pivot_offset = Vector2(49, 92)
+	niche.goods = goods
+	niche.goods_home = Vector2(ShopDecor.Niche.GOODS_X - 49.0, 41.0)
+	goods.position = niche.goods_home
+	niche.add_child(goods)
+	for ic: Control in icon_map.values():
+		ic.set_anchors_preset(Control.PRESET_FULL_RECT)
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		goods.add_child(ic)
+
+	var meta := VBoxContainer.new()
+	meta.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	meta.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	meta.offset_left = 152.0
+	meta.offset_top = 14.0
+	meta.offset_right = -10.0
+	meta.offset_bottom = -44.0
+	meta.add_theme_constant_override("separation", 8)
+	niche.add_child(meta)
+
+	var category := Label.new()
+	category.text = String(CATEGORY_TITLES.get(category_key, category_key.to_upper()))
+	ShopDecor.style_label(category, ShopDecor.CREAM_TEXT, VintageTheme.SIZE_SMALL, true)
+	meta.add_child(category)
+
+	var badge := PanelContainer.new()
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	meta.add_child(badge)
+	var badge_pad := ShopDecor.margins(7, 3, 7, 3)
+	badge.add_child(badge_pad)
+	var badge_lbl := Label.new()
+	ShopDecor.style_label(badge_lbl, ShopDecor.CREAM_TEXT)
+	badge_pad.add_child(badge_lbl)
+
+	var price := ShopDecor.PriceTag.new()
+	price.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	meta.add_child(price)
+	var price_row := HBoxContainer.new()
+	price_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	price_row.add_theme_constant_override("separation", 5)
+	price.add_child(price_row)
+	var price_lbl := Label.new()
+	ShopDecor.style_label(price_lbl, VintageTheme.INK_DEEP, VintageTheme.SIZE_BODY)
+	price_row.add_child(price_lbl)
+	price_row.add_child(ShopDecor.Coin.new(18.0))
+
+	# The name plate is screwed to the shelf board.
+	var plate := PanelContainer.new()
+	plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plate.add_theme_stylebox_override("panel", VintageTheme.make_style(VintageTheme.PARCHMENT, VintageTheme.INK, 2, 4, Vector2.ZERO, 0))
+	plate.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	plate.offset_left = 12.0
+	plate.offset_right = -12.0
+	plate.offset_top = -32.0
+	plate.offset_bottom = -6.0
+	niche.add_child(plate)
+	var title_lbl := FitLabel.new()
+	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	title_lbl.custom_minimum_size = Vector2(256, 22)
+	ShopDecor.style_label(title_lbl, VintageTheme.INK_DEEP, VintageTheme.SIZE_BODY)
+	plate.add_child(title_lbl)
+
+	return {
+		"wrap": slot_wrap,
+		"btn": btn,
+		"niche": niche,
+		"goods": goods,
+		"icons": icon_map,
+		"badge": badge,
+		"badge_lbl": badge_lbl,
+		"price_pill": price,
+		"price_lbl": price_lbl,
+		"title": title_lbl,
+	}
+
+
+## The parchment card with the details of the chosen thing.
+func _build_inspector() -> Control:
 	_insp_card = PanelContainer.new()
 	_insp_card.name = "CounterInspectorCard"
-	_insp_card.custom_minimum_size = Vector2(368, 252)
-	_insp_card.size_flags_vertical = Control.SIZE_FILL
-	_insp_card.add_theme_stylebox_override("panel", VintageTheme.make_flat(VintageTheme.PARCHMENT_INNER, 10))
-	right_col.add_child(_insp_card)
+	_insp_card.custom_minimum_size = Vector2(368, 274)
+	_insp_card.add_theme_stylebox_override("panel", VintageTheme.make_style(Color("#FAF0D7"), VintageTheme.INK, 3, 12, Vector2(4, 5), 1))
+	VintageTheme.attach_cartoon_frame(_insp_card, true, true, 5.0)
+	var pad := ShopDecor.margins(16, 10, 16, 11)
+	_insp_card.add_child(pad)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 6)
+	pad.add_child(col)
 
-	var insp_pad := MarginContainer.new()
-	insp_pad.add_theme_constant_override("margin_left", 14)
-	insp_pad.add_theme_constant_override("margin_right", 14)
-	insp_pad.add_theme_constant_override("margin_top", 8)
-	insp_pad.add_theme_constant_override("margin_bottom", 10)
-	_insp_card.add_child(insp_pad)
-
-	var insp_vbox := VBoxContainer.new()
-	insp_vbox.add_theme_constant_override("separation", 6)
-	insp_pad.add_child(insp_vbox)
-
-	var insp_hdr := HBoxContainer.new()
-	insp_hdr.custom_minimum_size = Vector2(0, 58)
-	insp_hdr.add_theme_constant_override("separation", 10)
-	insp_vbox.add_child(insp_hdr)
-
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 12)
+	col.add_child(top)
 	_insp_icon_box = PanelContainer.new()
-	_insp_icon_box.custom_minimum_size = Vector2(56, 56)
-	_insp_icon_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_insp_icon_box.add_theme_stylebox_override("panel", VintageTheme.make_style(VintageTheme.PARCHMENT_SLOT, VintageTheme.INK, 2, 10, false))
-	insp_hdr.add_child(_insp_icon_box)
-
+	_insp_icon_box.custom_minimum_size = Vector2(60, 60)
+	top.add_child(_insp_icon_box)
 	_insp_icon_holder = Control.new()
-	_insp_icon_holder.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_insp_icon_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_insp_icon_box.add_child(_insp_icon_holder)
-
-	_insp_sticker_icon = _StickerShopIcon.new()
-	_insp_pigment_icon = _PigmentShopIcon.new()
-	_insp_polish_icon = _PolishShopIcon.new()
-	_insp_plate_icon = _WorkshopShopIcon.new()
-	_insp_plate_icon.set_mode(RunManager.WORKSHOP_PLATE)
-	_insp_corner_icon = _WorkshopShopIcon.new()
-	_insp_corner_icon.set_mode(RunManager.WORKSHOP_CORNER)
-	_insp_scraper_icon = _WorkshopShopIcon.new()
-	_insp_scraper_icon.set_mode(RunManager.WORKSHOP_SCRAPER)
-	_insp_tweezers_icon = _WorkshopShopIcon.new()
-	_insp_tweezers_icon.set_mode(RunManager.WORKSHOP_TWEEZERS)
+	_insp_sticker_icon = ItemIcons.Icon.new()
+	_insp_pigment_icon = ItemIcons.Icon.new("pigment")
+	_insp_polish_icon = ItemIcons.Icon.new("polish")
+	_insp_plate_icon = ItemIcons.Icon.new(RunManager.WORKSHOP_PLATE)
+	_insp_corner_icon = ItemIcons.Icon.new(RunManager.WORKSHOP_CORNER)
+	_insp_scraper_icon = ItemIcons.Icon.new(RunManager.WORKSHOP_SCRAPER)
+	_insp_tweezers_icon = ItemIcons.Icon.new(RunManager.WORKSHOP_TWEEZERS)
 	for ic: Control in [_insp_sticker_icon, _insp_pigment_icon, _insp_polish_icon, _insp_plate_icon, _insp_corner_icon, _insp_scraper_icon, _insp_tweezers_icon]:
 		ic.set_anchors_preset(Control.PRESET_FULL_RECT)
 		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		ic.visible = false
 		_insp_icon_holder.add_child(ic)
 
-	var insp_title_col := VBoxContainer.new()
-	insp_title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	insp_title_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	insp_title_col.add_theme_constant_override("separation", 4)
-	insp_hdr.add_child(insp_title_col)
-
-	_insp_title_label = Label.new()
-	_insp_title_label.custom_minimum_size = Vector2(268, 22)
-	_insp_title_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	var title_col := VBoxContainer.new()
+	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	title_col.add_theme_constant_override("separation", 7)
+	top.add_child(title_col)
+	_insp_title_label = FitLabel.new()
+	_insp_title_label.custom_minimum_size = Vector2(250, 22)
 	_insp_title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_insp_title_label.add_theme_font_override("font", VintageTheme.FONT_BOLD)
-	_insp_title_label.add_theme_font_size_override("font_size", VintageTheme.SIZE_L)
-	_insp_title_label.add_theme_color_override("font_color", VintageTheme.INK_DEEP)
-	insp_title_col.add_child(_insp_title_label)
+	ShopDecor.style_label(_insp_title_label, VintageTheme.INK_DEEP, VintageTheme.SIZE_BODY)
+	title_col.add_child(_insp_title_label)
 
-	var badges_row := HBoxContainer.new()
-	badges_row.custom_minimum_size = Vector2(0, 22)
-	badges_row.add_theme_constant_override("separation", 6)
-	insp_title_col.add_child(badges_row)
-
+	var badges := HBoxContainer.new()
+	badges.add_theme_constant_override("separation", 10)
+	title_col.add_child(badges)
 	_insp_rarity_badge = PanelContainer.new()
-	badges_row.add_child(_insp_rarity_badge)
-	var ir_pad := MarginContainer.new()
-	ir_pad.add_theme_constant_override("margin_left", 7)
-	ir_pad.add_theme_constant_override("margin_right", 7)
-	ir_pad.add_theme_constant_override("margin_top", 2)
-	ir_pad.add_theme_constant_override("margin_bottom", 2)
-	_insp_rarity_badge.add_child(ir_pad)
+	_insp_rarity_badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	badges.add_child(_insp_rarity_badge)
+	var rarity_pad := ShopDecor.margins(7, 3, 7, 3)
+	_insp_rarity_badge.add_child(rarity_pad)
 	_insp_rarity_label = Label.new()
-	_insp_rarity_label.add_theme_font_override("font", VintageTheme.FONT_BOLD)
-	_insp_rarity_label.add_theme_font_size_override("font_size", VintageTheme.SIZE_S)
-	ir_pad.add_child(_insp_rarity_label)
+	ShopDecor.style_label(_insp_rarity_label, ShopDecor.CREAM_TEXT)
+	rarity_pad.add_child(_insp_rarity_label)
+	_insp_price_badge = PanelContainer.new()
+	_insp_price_badge.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	badges.add_child(_insp_price_badge)
+	var price_row := HBoxContainer.new()
+	price_row.add_theme_constant_override("separation", 5)
+	_insp_price_badge.add_child(price_row)
+	_insp_price_label = Label.new()
+	ShopDecor.style_label(_insp_price_label, VintageTheme.INK_GOLD, VintageTheme.SIZE_BODY)
+	price_row.add_child(_insp_price_label)
+	_insp_price_coin = ShopDecor.Coin.new(18.0)
+	price_row.add_child(_insp_price_coin)
 
-	var insp_rule := ColorRect.new()
-	insp_rule.custom_minimum_size = Vector2(0, 1)
-	insp_rule.color = Color(VintageTheme.INK, 0.28)
-	insp_vbox.add_child(insp_rule)
+	var rule := ColorRect.new()
+	rule.custom_minimum_size = Vector2(0, 2)
+	rule.color = Color(VintageTheme.INK, 0.22)
+	col.add_child(rule)
 
 	_insp_desc_label = Label.new()
-	_insp_desc_label.custom_minimum_size = Vector2(336, 72)
-	_insp_desc_label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_insp_desc_label.custom_minimum_size = Vector2(330, 97)
+	_insp_desc_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_insp_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_insp_desc_label.clip_text = true
-	_insp_desc_label.add_theme_font_override("font", VintageTheme.FONT_TEXT)
-	_insp_desc_label.add_theme_font_size_override("font_size", VintageTheme.SIZE_S)
-	_insp_desc_label.add_theme_color_override("font_color", VintageTheme.INK_TEXT)
-	insp_vbox.add_child(_insp_desc_label)
+	_insp_desc_label.add_theme_constant_override("line_spacing", 1)
+	ShopDecor.style_label(_insp_desc_label, VintageTheme.INK_TEXT)
+	col.add_child(_insp_desc_label)
+
+	# What it does in signs: the cells it works on, the gain, how long it lasts.
+	var effect_row := HBoxContainer.new()
+	effect_row.add_theme_constant_override("separation", 10)
+	col.add_child(effect_row)
+	_insp_zone = TextureRect.new()
+	_insp_zone.custom_minimum_size = Vector2(42, 42)
+	_insp_zone.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_insp_zone.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_insp_zone.tooltip_text = "На какие клетки грани действует"
+	effect_row.add_child(_insp_zone)
+	var effect_col := VBoxContainer.new()
+	effect_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	effect_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	effect_col.add_theme_constant_override("separation", 3)
+	effect_row.add_child(effect_col)
+	_insp_facts = HBoxContainer.new()
+	_insp_facts.custom_minimum_size = Vector2(0, 22)
+	_insp_facts.add_theme_constant_override("separation", 6)
+	effect_col.add_child(_insp_facts)
 
 	_insp_note_label = Label.new()
-	_insp_note_label.custom_minimum_size = Vector2(336, 28)
-	_insp_note_label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_insp_note_label.custom_minimum_size = Vector2(276, 16)
 	_insp_note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_insp_note_label.clip_text = true
-	_insp_note_label.add_theme_font_override("font", VintageTheme.FONT_TEXT)
-	_insp_note_label.add_theme_font_size_override("font_size", VintageTheme.SIZE_S)
+	_insp_note_label.add_theme_font_override("font", VintageTheme.PIXEL)
+	_insp_note_label.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
 	_insp_note_label.add_theme_color_override("font_color", VintageTheme.INK_MUTED)
-	insp_vbox.add_child(_insp_note_label)
+	effect_col.add_child(_insp_note_label)
 
 	_insp_buy_button = Button.new()
 	_insp_buy_button.name = "InspectorBuyButton"
 	_insp_buy_button.custom_minimum_size = Vector2(0, 40)
 	_insp_buy_button.focus_mode = Control.FOCUS_NONE
-	_insp_buy_button.add_theme_font_override("font", VintageTheme.FONT_BOLD)
-	_insp_buy_button.add_theme_font_size_override("font_size", VintageTheme.SIZE_L)
+	_insp_buy_button.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
+	_insp_buy_button.add_theme_font_size_override("font_size", VintageTheme.SIZE_BODY)
 	_insp_buy_button.pressed.connect(_on_inspector_buy_pressed)
-	insp_vbox.add_child(_insp_buy_button)
+	col.add_child(_insp_buy_button)
+	return _insp_card
 
-	# Boss Preview Box cleanly below Inspector (locked height so text changes never resize Shop)
+
+## A chalkboard with the next boss (locked height so text changes never resize the shop).
+func _build_boss_board() -> Control:
 	_boss_preview_box = PanelContainer.new()
 	_boss_preview_box.name = "BossPreviewCard"
-	_boss_preview_box.custom_minimum_size = Vector2(368, 88)
-	_boss_preview_box.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	right_col.add_child(_boss_preview_box)
-
-	var bp_pad := MarginContainer.new()
-	bp_pad.add_theme_constant_override("margin_left", 10)
-	bp_pad.add_theme_constant_override("margin_right", 10)
-	bp_pad.add_theme_constant_override("margin_top", 6)
-	bp_pad.add_theme_constant_override("margin_bottom", 6)
-	_boss_preview_box.add_child(bp_pad)
-
-	var bp_row := HBoxContainer.new()
-	bp_row.add_theme_constant_override("separation", 8)
-	bp_pad.add_child(bp_row)
-
+	_boss_preview_box.custom_minimum_size = Vector2(368, 96)
+	_boss_preview_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var board := VintageTheme.make_style(Color("#26332F"), ShopDecor.WOOD_LIGHT, 5, 6, Vector2(4, 5), 1)
+	_boss_preview_box.add_theme_stylebox_override("panel", board)
+	_boss_preview_box.draw.connect(func() -> void: # ink around the wooden frame and chalk dust
+		_boss_preview_box.draw_rect(Rect2(Vector2.ZERO, _boss_preview_box.size), VintageTheme.INK, false, 3.0)
+		_boss_preview_box.draw_rect(Rect2(Vector2.ZERO, _boss_preview_box.size).grow(-5.5), VintageTheme.INK, false, 2.0)
+		for i in range(3):
+			_boss_preview_box.draw_line(Vector2(30 + i * 105, 80 - i * 18), Vector2(118 + i * 96, 66 - i * 18), Color(1, 1, 1, 0.035), 16.0, true)
+	)
+	var pad := ShopDecor.margins(9, 2, 8, 2)
+	_boss_preview_box.add_child(pad)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	pad.add_child(row)
 	_boss_preview_swatch = ColorRect.new()
-	_boss_preview_swatch.custom_minimum_size = Vector2(12, 12)
+	_boss_preview_swatch.custom_minimum_size = Vector2(14, 14)
 	_boss_preview_swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	bp_row.add_child(_boss_preview_swatch)
-
+	row.add_child(_boss_preview_swatch)
+	VintageTheme.outline_swatch(_boss_preview_swatch)
 	_boss_preview_label = Label.new()
-	_boss_preview_label.custom_minimum_size = Vector2(320, 74)
+	_boss_preview_label.custom_minimum_size = Vector2(310, 82)
 	_boss_preview_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_boss_preview_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_boss_preview_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_boss_preview_label.clip_text = true
-	_boss_preview_label.add_theme_font_size_override("font_size", VintageTheme.SIZE_S)
-	_boss_preview_label.add_theme_color_override("font_color", VintageTheme.INK_TEXT)
-	bp_row.add_child(_boss_preview_label)
+	_boss_preview_label.add_theme_constant_override("line_spacing", 0)
+	ShopDecor.style_label(_boss_preview_label, Color("#EFEBDC"))
+	row.add_child(_boss_preview_label)
+	return _boss_preview_box
 
-	# --- 3. Compact Sell Stickers Bar (locked height) ---
+
+## The player's case on the counter: every sticker is a button that sells it.
+func _build_case_tray() -> Control:
 	_sell_box = PanelContainer.new()
 	_sell_box.name = "SellStickersCard"
-	_sell_box.custom_minimum_size = Vector2(0, 44)
-	_sell_box.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	_sell_box.add_theme_stylebox_override("panel", VintageTheme.make_flat(VintageTheme.PARCHMENT_INNER, 10))
-	vbox.add_child(_sell_box)
+	_sell_box.custom_minimum_size = Vector2(0, 62)
+	_sell_box.add_theme_stylebox_override("panel", VintageTheme.make_style(VintageTheme.PARCHMENT_INNER, VintageTheme.INK, 2, 8, Vector2(3, 4), 1))
+	var pad := ShopDecor.margins(14, 7, 12, 7)
+	_sell_box.add_child(pad)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	pad.add_child(row)
 
-	var sell_pad := MarginContainer.new()
-	sell_pad.add_theme_constant_override("margin_left", 12)
-	sell_pad.add_theme_constant_override("margin_right", 12)
-	sell_pad.add_theme_constant_override("margin_top", 5)
-	sell_pad.add_theme_constant_override("margin_bottom", 5)
-	_sell_box.add_child(sell_pad)
+	var caption := Label.new()
+	caption.text = "ПРОДАТЬ ИЗ КЕЙСА\nза половину цены"
+	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ShopDecor.style_label(caption, VintageTheme.INK_GOLD)
+	row.add_child(caption)
 
-	var sell_row := HBoxContainer.new()
-	sell_row.add_theme_constant_override("separation", 12)
-	sell_pad.add_child(sell_row)
-
-	var sell_title := Label.new()
-	sell_title.text = "Продать за полцены:"
-	sell_title.add_theme_font_size_override("font_size", VintageTheme.SIZE_S)
-	sell_title.add_theme_color_override("font_color", VintageTheme.INK_TEXT)
-	sell_row.add_child(sell_title)
-
-	_sell_list = HFlowContainer.new()
+	_sell_list = HBoxContainer.new()
 	_sell_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_sell_list.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_sell_list.add_theme_constant_override("h_separation", 8)
-	sell_row.add_child(_sell_list)
-
-	_sell_empty_label = Label.new()
-	_sell_empty_label.text = "кейс пуст"
-	_sell_empty_label.add_theme_font_size_override("font_size", VintageTheme.SIZE_S)
-	_sell_empty_label.add_theme_color_override("font_color", VintageTheme.INK_MUTED)
-	_sell_list.add_child(_sell_empty_label)
+	_sell_list.add_theme_constant_override("separation", 10)
+	row.add_child(_sell_list)
 
 	_sell_cube_pick_btn = Button.new()
 	_sell_cube_pick_btn.name = "UseToolScraperButton"
-	_sell_cube_pick_btn.text = "Использовать Скребок (0/2)"
+	_sell_cube_pick_btn.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_sell_cube_pick_btn.add_theme_constant_override("icon_max_width", 26)
 	_sell_cube_pick_btn.focus_mode = Control.FOCUS_NONE
-	_sell_cube_pick_btn.custom_minimum_size = Vector2(215, 28)
-	_sell_cube_pick_btn.add_theme_font_size_override("font_size", VintageTheme.SIZE_S)
+	_sell_cube_pick_btn.custom_minimum_size = Vector2(232, 34)
+	_sell_cube_pick_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_sell_cube_pick_btn.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
+	_sell_cube_pick_btn.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
 	_sell_cube_pick_btn.pressed.connect(func() -> void:
 		tool_slot_use_requested.emit(0)
 	)
-	sell_row.add_child(_sell_cube_pick_btn)
+	row.add_child(_sell_cube_pick_btn)
+	return _sell_box
 
-	# Status + Footer Actions (locked height so text changes never resize Shop)
-	_status_label = Label.new()
-	_status_label.custom_minimum_size = Vector2(0, 18)
-	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_status_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	_status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_status_label.add_theme_font_size_override("font_size", VintageTheme.SIZE_S)
-	_status_label.add_theme_color_override("font_color", VintageTheme.INK_MUTED)
-	vbox.add_child(_status_label)
 
+func _build_footer() -> Control:
 	var footer := HBoxContainer.new()
 	footer.alignment = BoxContainer.ALIGNMENT_CENTER
-	footer.add_theme_constant_override("separation", 16)
-	vbox.add_child(footer)
-
+	footer.add_theme_constant_override("separation", 18)
 	_reroll_button = Button.new()
 	_reroll_button.name = "RerollButton"
-	_reroll_button.custom_minimum_size = Vector2(220, 38)
+	_reroll_button.custom_minimum_size = Vector2(240, 40)
 	_reroll_button.focus_mode = Control.FOCUS_NONE
-	_reroll_button.add_theme_font_size_override("font_size", VintageTheme.SIZE_M)
-	_reroll_button.text = "Реролл • 1"
+	_reroll_button.add_theme_font_size_override("font_size", VintageTheme.SIZE_BODY)
 	_reroll_button.pressed.connect(func() -> void:
 		reroll_requested.emit()
 	)
@@ -523,9 +564,9 @@ func _build_ui() -> void:
 
 	_continue_button = Button.new()
 	_continue_button.name = "ContinueButton"
-	_continue_button.custom_minimum_size = Vector2(260, 38)
+	_continue_button.custom_minimum_size = Vector2(280, 40)
 	_continue_button.focus_mode = Control.FOCUS_NONE
-	_continue_button.add_theme_font_size_override("font_size", VintageTheme.SIZE_L)
+	_continue_button.add_theme_font_size_override("font_size", VintageTheme.SIZE_BODY)
 	_continue_button.text = "Следующий уровень"
 	_style_button(_continue_button, VintageTheme.EMERALD, VintageTheme.EMERALD_LIGHT, VintageTheme.INK)
 	_continue_button.pressed.connect(func() -> void:
@@ -533,93 +574,26 @@ func _build_ui() -> void:
 		continue_requested.emit()
 	)
 	footer.add_child(_continue_button)
+	return footer
 
 
-func _build_shelf_slot(parent_row: HBoxContainer, category_key: String, icon_map: Dictionary) -> Dictionary:
-	var slot_wrap := Control.new()
-	slot_wrap.name = "ShelfSlotWrap_%s" % category_key
-	slot_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	slot_wrap.custom_minimum_size = Vector2(296, 142)
-	slot_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent_row.add_child(slot_wrap)
+func _show_sticker(icon: ItemIcons.Icon, sticker_id: String) -> void:
+	var def := StickerManager.get_sticker_def(sticker_id)
+	icon.show_item(sticker_id if sticker_id != "" else ItemIcons.EMPTY_STICKER, Color.WHITE, 0 if sticker_id == "" else maxi(0, int(def.get("timer", 0))))
 
-	var btn := Button.new()
-	btn.name = "ShelfSlotBtn_%s" % category_key
-	btn.set_anchors_preset(Control.PRESET_FULL_RECT)
-	btn.focus_mode = Control.FOCUS_NONE
-	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	btn.pressed.connect(func() -> void:
-		_select_shelf_item(category_key, true)
-	)
-	slot_wrap.add_child(btn)
-	VintageTheme.attach_rubber_hose(btn, 1.03)
 
-	var pad := MarginContainer.new()
-	pad.set_anchors_preset(Control.PRESET_FULL_RECT)
-	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pad.add_theme_constant_override("margin_left", 14)
-	pad.add_theme_constant_override("margin_right", 8)
-	pad.add_theme_constant_override("margin_top", 6)
-	pad.add_theme_constant_override("margin_bottom", 7)
-	btn.add_child(pad)
-
-	var row := HBoxContainer.new()
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_theme_constant_override("separation", 14)
-	pad.add_child(row)
-
-	var icon_box := PanelContainer.new()
-	icon_box.custom_minimum_size = Vector2(64, 64)
-	icon_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	icon_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(icon_box)
-
-	var icon_holder := Control.new()
-	icon_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	icon_box.add_child(icon_holder)
-
-	for icon_k in icon_map.keys():
-		var ic := icon_map[icon_k] as Control
-		ic.set_anchors_preset(Control.PRESET_FULL_RECT)
-		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		icon_holder.add_child(ic)
-
-	var text_col := VBoxContainer.new()
-	text_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	text_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	text_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	text_col.add_theme_constant_override("separation", 2)
-	row.add_child(text_col)
-
-	var title_lbl := Label.new()
-	title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	title_lbl.add_theme_font_override("font", VintageTheme.FONT_BOLD)
-	title_lbl.add_theme_font_size_override("font_size", VintageTheme.SIZE_L)
-	title_lbl.add_theme_color_override("font_color", VintageTheme.INK_DEEP)
-	text_col.add_child(title_lbl)
-
-	var kind_lbl := Label.new()
-	kind_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	kind_lbl.add_theme_font_size_override("font_size", VintageTheme.SIZE_M)
-	kind_lbl.add_theme_color_override("font_color", VintageTheme.INK_MUTED)
-	text_col.add_child(kind_lbl)
-
-	var price_lbl := Label.new()
-	price_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	price_lbl.add_theme_font_override("font", VintageTheme.FONT_NUMBER)
-	price_lbl.add_theme_font_size_override("font_size", VintageTheme.SIZE_L)
-	text_col.add_child(price_lbl)
-
-	return {
-		"wrap": slot_wrap,
-		"btn": btn,
-		"icon_box": icon_box,
-		"icons": icon_map,
-		"kind": kind_lbl,
-		"price_lbl": price_lbl,
-		"title": title_lbl,
-	}
+## Fresh goods land on the shelves one after another.
+func _land_goods() -> void:
+	if not is_inside_tree():
+		return
+	for i in range(CATEGORY_KEYS.size()):
+		var goods: Control = _shelf_slots[CATEGORY_KEYS[i]]["goods"]
+		goods.scale = Vector2.ZERO
+		var tw := goods.create_tween()
+		tw.tween_interval(0.10 + 0.07 * i)
+		tw.tween_property(goods, "scale", Vector2(0.86, 1.18), 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(goods, "scale", Vector2(1.14, 0.88), 0.09).set_trans(Tween.TRANS_SINE)
+		tw.tween_property(goods, "scale", Vector2.ONE, 0.20).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func _select_shelf_item(category_key: String, animate_card: bool = true) -> void:
@@ -664,9 +638,10 @@ func open_shop(run_mgr: RunManager, custom_rng: RandomNumberGenerator = null, cu
 	_roll_offers(run_mgr, custom_rng, false)
 	_selected_item_key = "stickers"
 
-	_status_label.text = ""
-	_status_label.add_theme_color_override("font_color", VintageTheme.INK_MUTED)
+	_status_label.text = "Нажмите на товар, чтобы рассмотреть его и купить."
+	_status_label.add_theme_color_override("font_color", ShopDecor.CREAM_TEXT)
 	refresh_shop(run_mgr, "", cube)
+	_land_goods()
 
 	_card.pivot_offset = _card.size * 0.5
 	_card.scale = Vector2(0.90, 0.90)
@@ -684,6 +659,7 @@ func reroll_offers(run_mgr: RunManager, custom_rng: RandomNumberGenerator = null
 	_roll_offers(run_mgr, custom_rng, true)
 	var next_cost := run_mgr.shop_reroll_cost if run_mgr != null else 2
 	refresh_shop(run_mgr, "Ассортимент обновлён! Следующий реролл: %d мон." % next_cost, _last_cube_ref)
+	_land_goods()
 
 
 ## Rolls 1 offer in each of the 4 kiosk categories (usable directly in tests).
@@ -815,115 +791,113 @@ func refresh_shop(run_mgr: RunManager, notice: String = "", cube: CubeLogic = nu
 	_last_run_mgr = run_mgr
 	if cube != null:
 		_last_cube_ref = cube
-	_coins_label.text = "Монеты: %d" % run_mgr.coins
+	_coins_label.text = str(run_mgr.coins)
 	_case_label.text = "Кейс: %d / %d" % [run_mgr.sticker_case.size(), RunManager.MAX_STICKER_CASE_SLOTS]
 
 	# Populate all 4 signed category shelf slots (НАКЛЕЙКИ, КРАСКА, ИНСТРУМЕНТЫ, ДЕТАЛИ)
 	# 1. НАКЛЕЙКИ
 	var st_slot: Dictionary = _shelf_slots["stickers"]
 	var st_icons: Dictionary = st_slot["icons"]
-	var st_ic := st_icons["sticker"] as _StickerShopIcon
+	var st_ic := st_icons["sticker"] as ItemIcons.Icon
 	st_ic.visible = true
 	if _offered_sticker_id == "":
-		st_ic.set_sticker("")
-		(st_slot["icon_box"] as PanelContainer).add_theme_stylebox_override("panel", VintageTheme.make_style(VintageTheme.PARCHMENT_SLOT, VintageTheme.INK, 2, 8, false))
+		_show_sticker(st_ic, "")
 		(st_slot["title"] as Label).text = "Витрина этапа пуста"
-		(st_slot["kind"] as Label).text = "Новая после босса"
-		_set_price(st_slot["price_lbl"], "После Босса", false, false)
+		_set_badge(st_slot["badge"], st_slot["badge_lbl"], "ЭТАП", VintageTheme.CHOCOLATE, Color("#E8D6B5"))
+		_set_price_pill(st_slot["price_pill"], st_slot["price_lbl"], "После Босса", false, false)
 	else:
 		var def := StickerManager.get_sticker_def(_offered_sticker_id)
 		var rarity_meta := StickerManager.get_sticker_rarity_meta(_offered_sticker_id)
 		var r_color: Color = rarity_meta["color"]
-		var r_border: Color = rarity_meta["border"]
 		var r_bg: Color = rarity_meta["bg"]
 		var cost := int(def.get("cost", 4))
-		st_ic.set_sticker(_offered_sticker_id)
-		(st_slot["icon_box"] as PanelContainer).add_theme_stylebox_override("panel", VintageTheme.make_style(VintageTheme.PARCHMENT_SLOT, r_border.lerp(VintageTheme.INK, 0.2), 2, 8, false))
+		_show_sticker(st_ic, _offered_sticker_id)
 		(st_slot["title"] as Label).text = "Наклейка «%s»" % String(def.get("name", "Наклейка"))
-		(st_slot["kind"] as Label).text = String(rarity_meta.get("label", "Обычная"))
+		_set_badge(st_slot["badge"], st_slot["badge_lbl"], String(rarity_meta.get("badge", "ОБЫЧНАЯ")), r_bg.lerp(VintageTheme.CHOCOLATE, 0.45), r_color.lerp(Color("#FFF5DD"), 0.25))
 		if _sticker_purchased:
-			_set_price(st_slot["price_lbl"], "Куплено", true, true)
+			_set_price_pill(st_slot["price_pill"], st_slot["price_lbl"], "Куплено", true, true)
 		else:
-			_set_price(st_slot["price_lbl"], "%d мон." % cost, false, run_mgr.can_buy_sticker(cost, _offered_sticker_id))
+			_set_price_pill(st_slot["price_pill"], st_slot["price_lbl"], str(cost), false, run_mgr.can_buy_sticker(cost, _offered_sticker_id))
 
 	# 2. КРАСКА (~50% Пигмент / ~50% Цветная пластина)
 	var pa_slot: Dictionary = _shelf_slots["paint"]
 	var pa_icons: Dictionary = pa_slot["icons"]
-	var pg_ic := pa_icons["pigment"] as _PigmentShopIcon
-	var pl_ic := pa_icons["plate"] as _WorkshopShopIcon
+	var pg_ic := pa_icons["pigment"] as ItemIcons.Icon
+	var pl_ic := pa_icons["plate"] as ItemIcons.Icon
 	if _offered_paint_kind == "pigment":
 		pg_ic.visible = true
 		pl_ic.visible = false
-		pg_ic.set_tint_color(CubeLogic.get_color(_pigment_color_id))
-		(pa_slot["icon_box"] as PanelContainer).add_theme_stylebox_override("panel", VintageTheme.make_style(VintageTheme.PARCHMENT_SLOT, VintageTheme.INK, 2, 8, false))
+		pg_ic.show_item(pg_ic.id, CubeLogic.get_color(_pigment_color_id))
 		(pa_slot["title"] as Label).text = "Пигмент: %s" % RunManager.get_color_display_name(_pigment_color_id)
-		(pa_slot["kind"] as Label).text = "Усиливает цвет"
+		_set_badge(pa_slot["badge"], pa_slot["badge_lbl"], "ПИГМЕНТ", Color("#1D5C6E"), Color("#E6FAFF"))
 		if _pigment_purchased:
-			_set_price(pa_slot["price_lbl"], "Куплено", true, true)
+			_set_price_pill(pa_slot["price_pill"], pa_slot["price_lbl"], "Куплено", true, true)
 		else:
-			_set_price(pa_slot["price_lbl"], "%d мон." % RunManager.UPGRADE_COST, false, run_mgr.can_buy_upgrade())
+			_set_price_pill(pa_slot["price_pill"], pa_slot["price_lbl"], str(RunManager.UPGRADE_COST), false, run_mgr.can_buy_upgrade())
 	else:
 		pg_ic.visible = false
 		pl_ic.visible = true
-		pl_ic.set_tint_color(CubeLogic.get_color(_plate_color_id))
-		(pa_slot["icon_box"] as PanelContainer).add_theme_stylebox_override("panel", VintageTheme.make_style(VintageTheme.PARCHMENT_SLOT, VintageTheme.INK, 2, 8, false))
+		pl_ic.show_item(pl_ic.id, CubeLogic.get_color(_plate_color_id))
 		(pa_slot["title"] as Label).text = "Пластина: %s" % RunManager.get_color_display_name(_plate_color_id)
-		(pa_slot["kind"] as Label).text = "Красит 1 клетку"
+		_set_badge(pa_slot["badge"], pa_slot["badge_lbl"], "ПОКРАСКА 1 КЛ.", VintageTheme.COBALT, Color("#EAF4FF"))
 		if _plate_purchased:
-			_set_price(pa_slot["price_lbl"], "Применено", true, true)
+			_set_price_pill(pa_slot["price_pill"], pa_slot["price_lbl"], "Применено", true, true)
 		else:
-			_set_price(pa_slot["price_lbl"], "%d мон." % RunManager.WORKSHOP_PLATE_COST, false, run_mgr.can_buy_workshop_item(RunManager.WORKSHOP_PLATE, _last_cube_ref))
+			_set_price_pill(pa_slot["price_pill"], pa_slot["price_lbl"], str(RunManager.WORKSHOP_PLATE_COST), false, run_mgr.can_buy_workshop_item(RunManager.WORKSHOP_PLATE, _last_cube_ref))
 
 	# 3. ИНСТРУМЕНТЫ (Скребок или Магнитный пинцет)
 	var to_slot: Dictionary = _shelf_slots["tools"]
 	var to_icons: Dictionary = to_slot["icons"]
-	var sc_ic := to_icons["scraper"] as _WorkshopShopIcon
-	var tw_ic := to_icons["tweezers"] as _WorkshopShopIcon
+	var sc_ic := to_icons["scraper"] as ItemIcons.Icon
+	var tw_ic := to_icons["tweezers"] as ItemIcons.Icon
 	var is_tweezers := (_offered_tool_id == RunManager.WORKSHOP_TWEEZERS)
 	sc_ic.visible = not is_tweezers
 	tw_ic.visible = is_tweezers
-	sc_ic.set_tint_color(Color("#E8923A"))
-	tw_ic.set_tint_color(Color("#38BDF8"))
-	(to_slot["icon_box"] as PanelContainer).add_theme_stylebox_override("panel", VintageTheme.make_style(VintageTheme.PARCHMENT_SLOT, VintageTheme.INK, 2, 8, false))
+	sc_ic.show_item(sc_ic.id, Color("#E8923A"))
+	tw_ic.show_item(tw_ic.id, Color("#38BDF8"))
 	var tool_cost := RunManager.WORKSHOP_TWEEZERS_COST if is_tweezers else RunManager.WORKSHOP_SCRAPER_COST
-	var tool_title := "Магнитный пинцет" if is_tweezers else "Скребок"
-	(to_slot["title"] as Label).text = tool_title
-	(to_slot["kind"] as Label).text = "Инструмент, занято %d из %d" % [run_mgr.tool_slots.size(), RunManager.MAX_TOOL_SLOTS]
+	var tool_title := "Магнитный пинцет (%d/%d)" if is_tweezers else "Скребок (%d/%d)"
+	(to_slot["title"] as Label).text = tool_title % [run_mgr.tool_slots.size(), RunManager.MAX_TOOL_SLOTS]
+	_set_badge(
+		to_slot["badge"],
+		to_slot["badge_lbl"],
+		"ИНСТРУМЕНТ",
+		Color("#1D5C6E") if is_tweezers else VintageTheme.TERRACOTTA,
+		Color("#E6FAFF") if is_tweezers else Color("#FFF1DF")
+	)
 	var tool_bought := _tweezers_purchased if is_tweezers else _scraper_purchased
 	if tool_bought:
-		_set_price(to_slot["price_lbl"], "Куплено", true, true)
+		_set_price_pill(to_slot["price_pill"], to_slot["price_lbl"], "Куплено", true, true)
 	elif run_mgr.is_tool_slots_full():
-		_set_price(to_slot["price_lbl"], "Занято", false, false)
+		_set_price_pill(to_slot["price_pill"], to_slot["price_lbl"], "Занято", false, false)
 	else:
-		_set_price(to_slot["price_lbl"], "%d мон." % tool_cost, false, run_mgr.can_buy_tool_to_slot(_offered_tool_id))
+		_set_price_pill(to_slot["price_pill"], to_slot["price_lbl"], str(tool_cost), false, run_mgr.can_buy_tool_to_slot(_offered_tool_id))
 
 	# 4. ДЕТАЛИ (~78% Полироль / ~22% Редкая деталь Целый уголок 3x1)
 	var pr_slot: Dictionary = _shelf_slots["parts"]
 	var pr_icons: Dictionary = pr_slot["icons"]
-	var po_ic := pr_icons["polish"] as _PolishShopIcon
-	var co_ic := pr_icons["corner"] as _WorkshopShopIcon
+	var po_ic := pr_icons["polish"] as ItemIcons.Icon
+	var co_ic := pr_icons["corner"] as ItemIcons.Icon
 	if _offered_part_kind == "polish":
 		po_ic.visible = true
 		co_ic.visible = false
-		po_ic.set_tint_color(CubeLogic.get_color(_polish_face_color_id))
-		(pr_slot["icon_box"] as PanelContainer).add_theme_stylebox_override("panel", VintageTheme.make_style(VintageTheme.PARCHMENT_SLOT, VintageTheme.INK, 2, 8, false))
+		po_ic.show_item(po_ic.id, CubeLogic.get_color(_polish_face_color_id))
 		(pr_slot["title"] as Label).text = "Полироль: %s" % RunManager.get_face_display_name(_polish_face_color_id)
-		(pr_slot["kind"] as Label).text = "Усиливает грань"
+		_set_badge(pr_slot["badge"], pr_slot["badge_lbl"], "ПОЛИРОЛЬ", Color("#5E2D79"), Color("#F6EAFF"))
 		if _polish_purchased:
-			_set_price(pr_slot["price_lbl"], "Куплено", true, true)
+			_set_price_pill(pr_slot["price_pill"], pr_slot["price_lbl"], "Куплено", true, true)
 		else:
-			_set_price(pr_slot["price_lbl"], "%d мон." % RunManager.UPGRADE_COST, false, run_mgr.can_buy_upgrade())
+			_set_price_pill(pr_slot["price_pill"], pr_slot["price_lbl"], str(RunManager.UPGRADE_COST), false, run_mgr.can_buy_upgrade())
 	else:
 		po_ic.visible = false
 		co_ic.visible = true
-		co_ic.set_tint_color(CubeLogic.get_color(_corner_color_id))
-		(pr_slot["icon_box"] as PanelContainer).add_theme_stylebox_override("panel", VintageTheme.make_style(VintageTheme.PARCHMENT_SLOT, VintageTheme.BRASS, 2, 8, false))
+		co_ic.show_item(co_ic.id, CubeLogic.get_color(_corner_color_id))
 		(pr_slot["title"] as Label).text = "Уголок 3×1: %s" % RunManager.get_color_display_name(_corner_color_id)
-		(pr_slot["kind"] as Label).text = "Редкая деталь"
+		_set_badge(pr_slot["badge"], pr_slot["badge_lbl"], "РЕДКАЯ ДЕТАЛЬ", Color("#6E4412"), Color("#FFE59A"))
 		if _corner_purchased:
-			_set_price(pr_slot["price_lbl"], "Применено", true, true)
+			_set_price_pill(pr_slot["price_pill"], pr_slot["price_lbl"], "Применено", true, true)
 		else:
-			_set_price(pr_slot["price_lbl"], "%d мон." % RunManager.WORKSHOP_CORNER_COST, false, run_mgr.can_buy_workshop_item(RunManager.WORKSHOP_CORNER, _last_cube_ref))
+			_set_price_pill(pr_slot["price_pill"], pr_slot["price_lbl"], str(RunManager.WORKSHOP_CORNER_COST), false, run_mgr.can_buy_workshop_item(RunManager.WORKSHOP_CORNER, _last_cube_ref))
 
 	_apply_shelf_selection_visuals()
 	_refresh_inspector(run_mgr)
@@ -932,52 +906,48 @@ func refresh_shop(run_mgr: RunManager, notice: String = "", cube: CubeLogic = nu
 	var rr_cost := run_mgr.shop_reroll_cost
 	if run_mgr.can_reroll_shop():
 		_reroll_button.disabled = false
-		_reroll_button.text = "Обновить товар • %d мон." % rr_cost
-		VintageTheme.style_quiet_button(_reroll_button)
+		_reroll_button.text = "Реролл • %d мон." % rr_cost
+		_style_button(_reroll_button, Color("#5E2D79"), Color("#753996"), VintageTheme.INK)
 	else:
 		_reroll_button.disabled = true
-		_reroll_button.text = "Обновить товар • %d мон." % rr_cost
+		_reroll_button.text = "Реролл • %d мон." % rr_cost
 		VintageTheme.style_disabled_button(_reroll_button)
 
 	if notice != "":
 		_status_label.text = notice
-		_status_label.add_theme_color_override("font_color", VintageTheme.INK_EMERALD)
+		_status_label.add_theme_color_override("font_color", ShopDecor.GOOD_TEXT)
 
 	if _boss_preview_box != null and _boss_preview_label != null:
 		var preview_stage := (run_mgr.current_stage + 1) if run_mgr.is_boss_level() else run_mgr.current_stage
 		var b_disp := run_mgr.get_boss_modifier_display(preview_stage, _last_cube_ref)
 		var b_col: Color = b_disp["boss_color"]
 		_boss_preview_swatch.color = b_col
-		_boss_preview_box.add_theme_stylebox_override("panel", VintageTheme.make_flat(b_col.lerp(VintageTheme.PARCHMENT_INNER, 0.82), 10))
-		_boss_preview_label.text = "Босс этапа %d: %s %s\n%s" % [preview_stage, b_disp["icon"], b_disp["name"], b_disp["desc"]]
-		_boss_preview_label.add_theme_color_override("font_color", VintageTheme.INK_TEXT)
+		if bool(b_disp.get("has_modifier", false)):
+			var tier_tag := "[%s]" % String(b_disp.get("tier_label", ""))
+			_boss_preview_label.text = "Босс этапа %d (%s): %s %s %s — %s" % [
+				preview_stage,
+				String(b_disp["boss_name"]),
+				String(b_disp["icon"]),
+				String(b_disp["name"]),
+				tier_tag,
+				String(b_disp["desc"]),
+			]
+		else:
+			_boss_preview_label.text = "Босс этапа %d (%s): %s" % [
+				preview_stage,
+				String(b_disp["boss_name"]),
+				String(b_disp["desc"]),
+			]
 
 	_rebuild_sell_section(run_mgr, _last_cube_ref)
 
 
 func _apply_shelf_selection_visuals() -> void:
 	for k in CATEGORY_KEYS:
-		var slot: Dictionary = _shelf_slots[k]
-		var btn: Button = slot["btn"] as Button
-		var selected := (k == _selected_item_key)
-		var purchased := _is_item_key_purchased(k)
-		var base_bg := Color("#FFF7E0") if selected else (Color("#E4EBD9") if purchased else Color("#F3E5C7"))
-		var hover_bg := Color("#FFFBE8") if selected else Color("#FAF0D6")
-		var border_col := VintageTheme.BRASS_LIGHT if selected else VintageTheme.INK
-		var border_w := 3
-		var normal_sb := VintageTheme.make_style(base_bg, border_col, border_w, 10, true)
-		var hover_sb := VintageTheme.make_style(hover_bg, VintageTheme.BRASS if selected else VintageTheme.INK, border_w, 10)
-		var press_sb := VintageTheme.make_style(base_bg.darkened(0.08), VintageTheme.INK, border_w, 10)
-		btn.add_theme_stylebox_override("normal", normal_sb)
-		btn.add_theme_stylebox_override("hover", hover_sb)
-		btn.add_theme_stylebox_override("pressed", press_sb)
-		var target_y := -5.0 if selected else 0.0
-		if absf(btn.position.y - target_y) > 0.5:
-			if is_inside_tree():
-				var tw := create_tween()
-				tw.tween_property(btn, "position:y", target_y, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-			else:
-				btn.position.y = target_y
+		var niche: ShopDecor.Niche = _shelf_slots[k]["niche"]
+		niche.selected = k == _selected_item_key
+		niche.is_sold = _is_item_key_purchased(k)
+		niche.queue_redraw()
 
 
 func _is_item_key_purchased(category_key: String) -> bool:
@@ -995,30 +965,43 @@ func _is_item_key_purchased(category_key: String) -> bool:
 
 
 func _set_badge(badge: PanelContainer, lbl: Label, text_str: String, bg: Color, txt_col: Color) -> void:
-	badge.add_theme_stylebox_override("panel", VintageTheme.make_flat(bg, 5))
+	badge.add_theme_stylebox_override("panel", VintageTheme.make_style(bg, VintageTheme.INK, 1, 5, Vector2.ZERO, 0))
 	lbl.text = text_str
 	lbl.add_theme_color_override("font_color", txt_col)
 
 
-func _set_price(lbl: Label, text_str: String, bought: bool, affordable: bool) -> void:
+func _set_price_pill(tag: ShopDecor.PriceTag, lbl: Label, text_str: String, bought: bool, affordable: bool) -> void:
+	var ink := VintageTheme.INK_DEEP
+	if bought:
+		tag.set_look(Color("#CFE8C4"), VintageTheme.INK)
+		ink = VintageTheme.INK_EMERALD
+	elif affordable:
+		tag.set_look(Color("#FFE08A"), VintageTheme.INK)
+	else: # too expensive or no room for it
+		tag.set_look(Color("#CDBB99"), VintageTheme.INK)
+		ink = Color("#7A3B2A")
 	lbl.text = text_str
-	lbl.add_theme_color_override("font_color", VintageTheme.INK_EMERALD if bought else (VintageTheme.INK_GOLD if affordable else Color("#6B533B")))
+	lbl.add_theme_color_override("font_color", ink)
+	var is_price := text_str.is_valid_int()
+	lbl.add_theme_font_size_override("font_size", VintageTheme.SIZE_BODY if is_price else VintageTheme.SIZE_SMALL)
+	(lbl.get_parent().get_child(1) as Control).visible = is_price
 
 
 func _refresh_inspector(run_mgr: RunManager) -> void:
 	for ic: Control in [_insp_sticker_icon, _insp_pigment_icon, _insp_polish_icon, _insp_plate_icon, _insp_corner_icon, _insp_scraper_icon, _insp_tweezers_icon]:
 		ic.visible = false
-	_insp_icon_box.add_theme_stylebox_override("panel", VintageTheme.make_style(VintageTheme.PARCHMENT_SLOT, VintageTheme.INK, 2, 10, false))
+	_insp_icon_box.add_theme_stylebox_override("panel", VintageTheme.make_style(VintageTheme.PARCHMENT_SLOT, VintageTheme.INK, 2, 10, Vector2.ZERO, 0))
 
 	match _selected_item_key:
 		"stickers":
 			_insp_sticker_icon.visible = true
-			_insp_sticker_icon.set_sticker(_offered_sticker_id)
+			_show_sticker(_insp_sticker_icon, _offered_sticker_id)
 			if _offered_sticker_id == "":
 				_insp_title_label.text = "Витрина этапа пуста"
 				_set_badge(_insp_rarity_badge, _insp_rarity_label, "ЭТАП", VintageTheme.CHOCOLATE, Color("#E8D6B5"))
+				_insp_price_label.text = "—"
 				_insp_desc_label.text = "Все уникальные наклейки этого этапа уже встречались."
-				_insp_note_label.text = "Новые копии откроются после победы над Боссом."
+				_insp_note_label.text = "Новые появятся после Босса."
 				_insp_buy_button.disabled = true
 				_insp_buy_button.text = "После Босса"
 				VintageTheme.style_disabled_button(_insp_buy_button)
@@ -1030,15 +1013,16 @@ func _refresh_inspector(run_mgr: RunManager) -> void:
 				var r_bg: Color = rarity_meta["bg"]
 				var cost := int(def.get("cost", 4))
 				var sell_p := StickerManager.get_sticker_sell_price(_offered_sticker_id)
-				_insp_icon_box.add_theme_stylebox_override("panel", VintageTheme.make_style(VintageTheme.PARCHMENT_SLOT, r_border.lerp(VintageTheme.INK, 0.25), 2, 10, false))
+				_insp_icon_box.add_theme_stylebox_override("panel", VintageTheme.make_style(VintageTheme.PARCHMENT_SLOT, r_border.lerp(VintageTheme.INK, 0.25), 2, 10, Vector2.ZERO, 0))
 				_insp_title_label.text = "Наклейка «%s»" % String(def.get("name", "Наклейка"))
 				_set_badge(_insp_rarity_badge, _insp_rarity_label, String(rarity_meta.get("badge", "ОБЫЧНАЯ")), r_bg.lerp(VintageTheme.CHOCOLATE, 0.45), r_color.lerp(Color("#FFF5DD"), 0.25))
+				_insp_price_label.text = str(cost)
 				_insp_desc_label.text = String(def.get("full_desc", ""))
-				_insp_note_label.text = "Продажа из Кейса: %d мон. • Уникально до Босса." % sell_p
+				_insp_note_label.text = "Продать потом можно за %d мон." % sell_p
 				if _sticker_purchased:
 					_insp_buy_button.disabled = true
 					_insp_buy_button.text = "Куплено"
-					VintageTheme.style_disabled_button(_insp_buy_button, true)
+					VintageTheme.style_disabled_button(_insp_buy_button, VintageTheme.INK_EMERALD, VintageTheme.INK_EMERALD, Color("#D5E7CE"))
 				elif run_mgr != null and run_mgr.can_buy_sticker(cost, _offered_sticker_id):
 					_insp_buy_button.disabled = false
 					_insp_buy_button.text = "Купить в Кейс • %d мон." % cost
@@ -1056,9 +1040,10 @@ func _refresh_inspector(run_mgr: RunManager) -> void:
 		"paint":
 			if _offered_paint_kind == "pigment":
 				_insp_pigment_icon.visible = true
-				_insp_pigment_icon.set_tint_color(CubeLogic.get_color(_pigment_color_id))
+				_insp_pigment_icon.show_item(_insp_pigment_icon.id, CubeLogic.get_color(_pigment_color_id))
 				_insp_title_label.text = "Пигмент: %s" % RunManager.get_color_display_name(_pigment_color_id)
 				_set_badge(_insp_rarity_badge, _insp_rarity_label, "КРАСКА • ПИГМЕНТ", Color("#1D5C6E"), Color("#E6FAFF"))
+				_insp_price_label.text = str(RunManager.UPGRADE_COST)
 				var cur_c_lvl := run_mgr.get_color_level(_pigment_color_id) if run_mgr != null else 1
 				if _pigment_purchased:
 					_insp_desc_label.text = "Активен ур. %d: +%d фишек и +%s× к каждой комбинации цвета «%s»." % [
@@ -1075,35 +1060,37 @@ func _refresh_inspector(run_mgr: RunManager) -> void:
 						RunManager.COLOR_UPGRADE_CHIPS,
 						Scorer.format_mult(RunManager.COLOR_UPGRADE_MULT),
 					]
-				_insp_note_label.text = "Постоянный бонус пигмента до конца забега."
-				_refresh_buy_button(_insp_buy_button, _pigment_purchased, run_mgr != null and run_mgr.can_buy_upgrade(), RunManager.UPGRADE_COST, "Купить", "Куплено")
+				_insp_note_label.text = "Действует до конца забега."
+				_refresh_upgrade_button(_insp_buy_button, _pigment_purchased, run_mgr != null and run_mgr.can_buy_upgrade(), RunManager.UPGRADE_COST)
 			else:
 				_insp_plate_icon.visible = true
-				_insp_plate_icon.set_tint_color(CubeLogic.get_color(_plate_color_id))
+				_insp_plate_icon.show_item(_insp_plate_icon.id, CubeLogic.get_color(_plate_color_id))
 				_insp_title_label.text = "Пластина: %s" % RunManager.get_color_display_name(_plate_color_id)
 				_set_badge(_insp_rarity_badge, _insp_rarity_label, "КРАСКА • ПЛАСТИНА", VintageTheme.COBALT, Color("#EAF4FF"))
+				_insp_price_label.text = str(RunManager.WORKSHOP_PLATE_COST)
 				_insp_desc_label.text = "Перекрашивает 1 выбранную клетку на 3D-кубе в «%s» цвет навсегда." % RunManager.get_color_display_name(_plate_color_id)
-				_insp_note_label.text = "При выборе лавка свернётся — кликните по клетке."
+				_insp_note_label.text = "Клетку выберете прямо на кубе."
 				var can_pl := run_mgr != null and run_mgr.can_buy_workshop_item(RunManager.WORKSHOP_PLATE, _last_cube_ref)
-				_refresh_buy_button(_insp_buy_button, _plate_purchased, can_pl, RunManager.WORKSHOP_PLATE_COST, "Выбрать на кубе", "Применено")
+				_refresh_workshop_button(_insp_buy_button, _plate_purchased, can_pl, RunManager.WORKSHOP_PLATE_COST, VintageTheme.COBALT, VintageTheme.COBALT_LIGHT, VintageTheme.INK, "")
 
 		"tools":
 			var is_tw := (_offered_tool_id == RunManager.WORKSHOP_TWEEZERS)
 			var t_cnt := run_mgr.tool_slots.size() if run_mgr != null else 0
 			if is_tw:
 				_insp_tweezers_icon.visible = true
-				_insp_tweezers_icon.set_tint_color(Color("#38BDF8"))
+				_insp_tweezers_icon.show_item(_insp_tweezers_icon.id, Color("#38BDF8"))
 				_insp_title_label.text = "Магнитный пинцет (%d/%d)" % [t_cnt, RunManager.MAX_TOOL_SLOTS]
 				_set_badge(_insp_rarity_badge, _insp_rarity_label, "ИНСТРУМЕНТ", Color("#1D5C6E"), Color("#E6FAFF"))
+				_insp_price_label.text = str(RunManager.WORKSHOP_TWEEZERS_COST)
 				_insp_desc_label.text = "Меняет местами 2 соседние клетки на одной грани (цвет, наклейки, +бонус Бомбы) БЕЗ траты хода."
-				_insp_note_label.text = "Применяется в любой момент: в лавке и во время уровня."
+				_insp_note_label.text = "Можно применить в лавке и на уровне."
 				if _tweezers_purchased:
 					_insp_buy_button.disabled = true
 					_insp_buy_button.text = "Куплено"
-					VintageTheme.style_disabled_button(_insp_buy_button, true)
+					VintageTheme.style_disabled_button(_insp_buy_button, VintageTheme.INK_EMERALD, VintageTheme.INK_EMERALD, Color("#D5E7CE"))
 				elif run_mgr != null and run_mgr.is_tool_slots_full():
 					_insp_buy_button.disabled = true
-					_insp_buy_button.text = "Нет места в инструментах (%d/%d)" % [t_cnt, RunManager.MAX_TOOL_SLOTS]
+					_insp_buy_button.text = "Нет места (%d/%d)" % [t_cnt, RunManager.MAX_TOOL_SLOTS]
 					VintageTheme.style_disabled_button(_insp_buy_button)
 				elif run_mgr != null and run_mgr.can_buy_tweezers_to_slot():
 					_insp_buy_button.disabled = false
@@ -1115,18 +1102,19 @@ func _refresh_inspector(run_mgr: RunManager) -> void:
 					VintageTheme.style_disabled_button(_insp_buy_button)
 			else:
 				_insp_scraper_icon.visible = true
-				_insp_scraper_icon.set_tint_color(Color("#E8923A"))
+				_insp_scraper_icon.show_item(_insp_scraper_icon.id, Color("#E8923A"))
 				_insp_title_label.text = "Скребок (%d/%d)" % [t_cnt, RunManager.MAX_TOOL_SLOTS]
 				_set_badge(_insp_rarity_badge, _insp_rarity_label, "ИНСТРУМЕНТ", VintageTheme.TERRACOTTA, Color("#FFF1DF"))
+				_insp_price_label.text = str(RunManager.WORKSHOP_SCRAPER_COST)
 				_insp_desc_label.text = "В слот Инструментов: снимает наклейку за 50% цены ИЛИ стирает цвет в чёрный квадрат."
-				_insp_note_label.text = "Применяется в лавке и прямо во время хода."
+				_insp_note_label.text = "Можно применить в лавке и на уровне."
 				if _scraper_purchased:
 					_insp_buy_button.disabled = true
 					_insp_buy_button.text = "Куплено"
-					VintageTheme.style_disabled_button(_insp_buy_button, true)
+					VintageTheme.style_disabled_button(_insp_buy_button, VintageTheme.INK_EMERALD, VintageTheme.INK_EMERALD, Color("#D5E7CE"))
 				elif run_mgr != null and run_mgr.is_tool_slots_full():
 					_insp_buy_button.disabled = true
-					_insp_buy_button.text = "Нет места в инструментах (%d/%d)" % [t_cnt, RunManager.MAX_TOOL_SLOTS]
+					_insp_buy_button.text = "Нет места (%d/%d)" % [t_cnt, RunManager.MAX_TOOL_SLOTS]
 					VintageTheme.style_disabled_button(_insp_buy_button)
 				elif run_mgr != null and run_mgr.can_buy_scraper_to_slot():
 					_insp_buy_button.disabled = false
@@ -1140,9 +1128,10 @@ func _refresh_inspector(run_mgr: RunManager) -> void:
 		"parts":
 			if _offered_part_kind == "polish":
 				_insp_polish_icon.visible = true
-				_insp_polish_icon.set_tint_color(CubeLogic.get_color(_polish_face_color_id))
+				_insp_polish_icon.show_item(_insp_polish_icon.id, CubeLogic.get_color(_polish_face_color_id))
 				_insp_title_label.text = "Полироль: %s сторона" % RunManager.get_face_display_name(_polish_face_color_id)
 				_set_badge(_insp_rarity_badge, _insp_rarity_label, "ДЕТАЛИ • ПОЛИРОЛЬ", Color("#5E2D79"), Color("#F6EAFF"))
+				_insp_price_label.text = str(RunManager.UPGRADE_COST)
 				var cur_f_lvl := run_mgr.get_face_level(_polish_face_color_id) if run_mgr != null else 1
 				if _polish_purchased:
 					_insp_desc_label.text = "Активен ур. %d: +%d фишек и +%s× к любой комбинации на стороне с центром «%s»." % [
@@ -1160,97 +1149,167 @@ func _refresh_inspector(run_mgr: RunManager) -> void:
 						Scorer.format_mult(RunManager.FACE_UPGRADE_MULT),
 					]
 				_insp_note_label.text = "Складывается с бонусом Пигмента."
-				_refresh_buy_button(_insp_buy_button, _polish_purchased, run_mgr != null and run_mgr.can_buy_upgrade(), RunManager.UPGRADE_COST, "Купить", "Куплено")
+				_refresh_upgrade_button(_insp_buy_button, _polish_purchased, run_mgr != null and run_mgr.can_buy_upgrade(), RunManager.UPGRADE_COST)
 			else:
 				_insp_corner_icon.visible = true
-				_insp_corner_icon.set_tint_color(CubeLogic.get_color(_corner_color_id))
-				_insp_icon_box.add_theme_stylebox_override("panel", VintageTheme.make_style(VintageTheme.PARCHMENT_SLOT, VintageTheme.BRASS, 2, 10, false))
+				_insp_corner_icon.show_item(_insp_corner_icon.id, CubeLogic.get_color(_corner_color_id))
+				_insp_icon_box.add_theme_stylebox_override("panel", VintageTheme.make_style(VintageTheme.PARCHMENT_SLOT, VintageTheme.BRASS, 2, 10, Vector2.ZERO, 0))
 				_insp_title_label.text = "Уголок 3×1: %s" % RunManager.get_color_display_name(_corner_color_id)
 				_set_badge(_insp_rarity_badge, _insp_rarity_label, "РЕДКАЯ ДЕТАЛЬ", Color("#6E4412"), Color("#FFE59A"))
+				_insp_price_label.text = str(RunManager.WORKSHOP_CORNER_COST)
 				_insp_desc_label.text = "Перекрашивает сразу все 3 цветные грани одного углового кубика в «%s»." % RunManager.get_color_display_name(_corner_color_id)
-				_insp_note_label.text = "Редкая деталь для быстрой сборки линий и колец."
+				_insp_note_label.text = "Угол выберете прямо на кубе."
 				var can_co := run_mgr != null and run_mgr.can_buy_workshop_item(RunManager.WORKSHOP_CORNER, _last_cube_ref)
-				_refresh_buy_button(_insp_buy_button, _corner_purchased, can_co, RunManager.WORKSHOP_CORNER_COST, "Выбрать на кубе", "Применено")
+				_refresh_workshop_button(_insp_buy_button, _corner_purchased, can_co, RunManager.WORKSHOP_CORNER_COST, VintageTheme.UMBER, VintageTheme.UMBER_LIGHT, VintageTheme.INK, "")
+	_insp_price_coin.visible = _insp_price_label.text.is_valid_int()
+	_refresh_effect()
+
+
+func _refresh_effect() -> void:
+	var icon: ItemIcons.Icon = null
+	for ic: ItemIcons.Icon in _insp_icon_holder.get_children():
+		if ic.visible:
+			icon = ic
+	var effect := ItemEffects.of(icon.id if icon != null else "", icon.tint if icon != null else Color.WHITE)
+	_insp_zone.texture = ComboIcons.draw(effect["cells"], effect["color"], effect["extra"])
+	for old in _insp_facts.get_children():
+		_insp_facts.remove_child(old)
+		old.queue_free()
+	for fact: Array in effect["facts"]:
+		var plate := PanelContainer.new()
+		plate.add_theme_stylebox_override("panel", VintageTheme.make_style(Color("#FFF8E6"), fact[1], 2, 5, Vector2.ZERO, 0))
+		var pad := ShopDecor.margins(6, 2, 6, 2)
+		plate.add_child(pad)
+		var lbl := Label.new()
+		lbl.text = fact[0]
+		ShopDecor.style_label(lbl, fact[1])
+		pad.add_child(lbl)
+		_insp_facts.add_child(plate)
 
 
 func _rebuild_sell_section(run_mgr: RunManager, _cube: CubeLogic) -> void:
 	if _sell_list == null:
 		return
 	for ch in _sell_list.get_children():
-		if ch != _sell_empty_label:
-			ch.queue_free()
+		(ch as Control).visible = false # still in the tree: it may be the button being clicked
+		ch.queue_free()
 
-	var total_entries := 0
-	for idx in range(run_mgr.sticker_case.size()):
+	for idx in range(RunManager.MAX_STICKER_CASE_SLOTS):
+		if idx >= run_mgr.sticker_case.size():
+			var place := ShopDecor.EmptyPlace.new()
+			place.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			_sell_list.add_child(place)
+			continue
 		var item: Dictionary = run_mgr.sticker_case[idx]
 		var sid := String(item.get("id", ""))
-		var def := StickerManager.get_sticker_def(sid)
+		var short_n := String(StickerManager.get_sticker_def(sid).get("name", "Наклейка"))
 		var sell_p := StickerManager.get_sticker_sell_price(item)
-		var short_n := String(def.get("name", "Наклейка"))
-		var extra := " +1 пер." if sid == StickerManager.ID_MASOCHIST else ""
 		var btn := Button.new()
 		btn.name = "SellCase_%d" % idx
 		btn.focus_mode = Control.FOCUS_NONE
-		btn.custom_minimum_size = Vector2(0, 26)
-		btn.add_theme_font_size_override("font_size", VintageTheme.SIZE_S)
-		btn.text = "%s %s +%d мон.%s" % [_get_sticker_emoji(sid), short_n, sell_p, extra]
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.tooltip_text = "Продать «%s» из Кейса за %d мон.%s" % [
 			short_n,
 			sell_p,
 			" (+1 «Перемешать»)" if sid == StickerManager.ID_MASOCHIST else "",
 		]
-		VintageTheme.style_quiet_button(btn, 8)
-		var captured_idx := idx
+		_style_button(btn, VintageTheme.UMBER, VintageTheme.UMBER_LIGHT, VintageTheme.INK)
 		btn.pressed.connect(func() -> void:
-			sell_case_sticker_requested.emit(captured_idx)
+			sell_case_sticker_requested.emit(idx)
 		)
 		_sell_list.add_child(btn)
-		total_entries += 1
 
-	_sell_empty_label.visible = (total_entries == 0)
+		var row := HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		row.offset_left = 5.0
+		row.offset_right = -10.0
+		row.add_theme_constant_override("separation", 5)
+		btn.add_child(row)
+		var icon := ItemIcons.Icon.new()
+		icon.custom_minimum_size = Vector2(40, 40)
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_show_sticker(icon, sid)
+		row.add_child(icon)
+		var name_lbl := FitLabel.new()
+		name_lbl.text = short_n
+		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		name_lbl.size_flags_vertical = Control.SIZE_FILL
+		name_lbl.clip_text = true
+		ShopDecor.style_label(name_lbl, ShopDecor.CREAM_TEXT)
+		row.add_child(name_lbl)
+		var gain := Label.new()
+		gain.text = "+%d" % sell_p
+		gain.size_flags_vertical = Control.SIZE_FILL
+		gain.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		ShopDecor.style_label(gain, Color("#FFD976"), VintageTheme.SIZE_BODY)
+		row.add_child(gain)
+		row.add_child(ShopDecor.Coin.new(16.0))
+
 	if _sell_cube_pick_btn != null:
-		_sell_cube_pick_btn.visible = not run_mgr.tool_slots.is_empty()
-		if _sell_cube_pick_btn.visible:
-			var is_tweezers := String((run_mgr.tool_slots[0] as Dictionary).get("id", "")) == RunManager.WORKSHOP_TWEEZERS
-			_sell_cube_pick_btn.text = "🧲 Применить пинцет" if is_tweezers else "🔧 Применить скребок"
-			VintageTheme.style_quiet_button(_sell_cube_pick_btn, 8)
+		var tool_cnt := run_mgr.tool_slots.size()
+		if tool_cnt > 0:
+			var first_id := String((run_mgr.tool_slots[0] as Dictionary).get("id", ""))
+			var first_lbl := "Использовать Пинцет" if first_id == RunManager.WORKSHOP_TWEEZERS else "Использовать Скребок"
+			_sell_cube_pick_btn.icon = ItemIcons.texture(first_id)
+			_sell_cube_pick_btn.disabled = false
+			_sell_cube_pick_btn.text = "%s (%d/%d)" % [first_lbl, tool_cnt, RunManager.MAX_TOOL_SLOTS]
+			_style_button(_sell_cube_pick_btn, VintageTheme.COBALT if first_id == RunManager.WORKSHOP_TWEEZERS else VintageTheme.TERRACOTTA, VintageTheme.COBALT_LIGHT if first_id == RunManager.WORKSHOP_TWEEZERS else VintageTheme.TERRACOTTA_LIGHT, VintageTheme.INK)
+		else:
+			_sell_cube_pick_btn.disabled = true
+			_sell_cube_pick_btn.icon = null
+			_sell_cube_pick_btn.text = "Нет инструментов (0/%d)" % RunManager.MAX_TOOL_SLOTS
+			VintageTheme.style_disabled_button(_sell_cube_pick_btn, Color("#7D6347"), Color("#6B533B"), Color("#D7C39B"), 8)
 
 
-func _get_sticker_emoji(sid: String) -> String:
-	match sid:
-		StickerManager.ID_ROOK:
-			return "♜"
-		StickerManager.ID_BISHOP:
-			return "♝"
-		StickerManager.ID_LIGHTNING:
-			return "⚡"
-		StickerManager.ID_PRISM:
-			return "💎"
-		StickerManager.ID_BOMB:
-			return "💣"
-		StickerManager.ID_MASOCHIST:
-			return "🎭"
-		StickerManager.ID_DOUBLET:
-			return "🎲"
-		_:
-			return "★"
-
-
-func _refresh_buy_button(btn: Button, purchased: bool, can_buy: bool, cost: int, buy_text: String, done_text: String) -> void:
-	btn.disabled = purchased or not can_buy
+func _refresh_upgrade_button(btn: Button, purchased: bool, can_afford: bool, cost: int) -> void:
 	if purchased:
-		btn.text = done_text
-		VintageTheme.style_disabled_button(btn, true)
-	elif can_buy:
-		btn.text = "%s • %d мон." % [buy_text, cost]
-		_style_gold_button(btn)
+		btn.disabled = true
+		btn.text = "Куплено"
+		VintageTheme.style_disabled_button(btn, VintageTheme.INK_EMERALD, VintageTheme.INK_EMERALD, Color("#D5E7CE"), 8)
+	elif can_afford:
+		btn.disabled = false
+		btn.text = "Купить • %d мон." % cost
+		_style_button(btn, VintageTheme.COBALT, VintageTheme.COBALT_LIGHT, VintageTheme.INK)
 	else:
+		btn.disabled = true
 		btn.text = "Нужно %d мон." % cost
-		VintageTheme.style_disabled_button(btn)
+		VintageTheme.style_disabled_button(btn, Color("#7D6347"), Color("#6B533B"), Color("#D7C39B"), 8)
+
+
+func _refresh_workshop_button(
+	btn: Button,
+	purchased: bool,
+	can_use: bool,
+	cost: int,
+	bg: Color,
+	hover: Color,
+	border: Color,
+	disabled_reason: String
+) -> void:
+	if purchased:
+		btn.disabled = true
+		btn.text = "Применено"
+		VintageTheme.style_disabled_button(btn, VintageTheme.INK_EMERALD, VintageTheme.INK_EMERALD, Color("#D5E7CE"), 8)
+	elif can_use:
+		btn.disabled = false
+		btn.text = "Выбрать на кубе • %d мон." % cost
+		_style_button(btn, bg, hover, border)
+	else:
+		btn.disabled = true
+		btn.text = disabled_reason if disabled_reason != "" else ("Нужно %d мон." % cost)
+		VintageTheme.style_disabled_button(btn, Color("#7D6347"), Color("#6B533B"), Color("#D7C39B"), 8)
 
 
 func close_shop() -> void:
 	visible = false
+
+
+func _make_style(bg: Color, border: Color, border_w: int, radius: int, shadow: int) -> StyleBoxFlat:
+	var offset_vec := Vector2(2, 3) if shadow > 0 else Vector2.ZERO
+	var sh := 1 if shadow > 0 else 0
+	return VintageTheme.make_style(bg, border, border_w, radius, offset_vec, sh)
 
 
 func _style_button(btn: Button, bg: Color, hover: Color, border: Color) -> void:
@@ -1259,310 +1318,3 @@ func _style_button(btn: Button, bg: Color, hover: Color, border: Color) -> void:
 
 func _style_gold_button(btn: Button) -> void:
 	VintageTheme.style_gold_button(btn)
-
-
-class _KioskAwningControl extends Control:
-	## Striped 1930s canopy with a scalloped edge.
-	const STRIPES := 14
-	const INSET := 4.0
-
-	const SCALLOP_DEPTH := 13.0
-
-	func _draw() -> void:
-		var stripe_w := (size.x - INSET * 2.0) / STRIPES
-		var edge_y := size.y - SCALLOP_DEPTH - 4.0
-		for i in range(STRIPES):
-			var x := INSET + i * stripe_w
-			var color := Color("#A82F24") if i % 2 == 0 else Color("#E9D6AE")
-			var scallop := PackedVector2Array()
-			for k in range(17):
-				var a := PI * k / 16.0
-				scallop.append(Vector2(x + stripe_w * (0.5 + 0.5 * cos(a)), edge_y + SCALLOP_DEPTH * sin(a)))
-			draw_colored_polygon(scallop, color)
-			draw_rect(Rect2(x, INSET, stripe_w + 0.5, edge_y - INSET + 0.5), color)
-
-
-class _TimberCabinetBackground extends Control:
-	func _draw() -> void:
-		var r := Rect2(Vector2.ZERO, size)
-		if r.size.x < 20.0:
-			return
-		var plank_w := r.size.x / 7.0
-		for i in range(1, 7):
-			var x := plank_w * float(i)
-			draw_line(Vector2(x, 4.0), Vector2(x, r.size.y - 4.0), Color("#3A2110", 0.55), 2.0)
-
-
-class _WoodenShelfLedge extends Control:
-	func _init() -> void:
-		custom_minimum_size = Vector2(0, 14)
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	func _draw() -> void:
-		var w := size.x
-		var h := size.y
-		if w <= 10.0:
-			return
-		# Shelf top bevel + dark front face + cast drop shadow below
-		draw_rect(Rect2(0.0, h - 4.0, w, 4.0), Color("#18100A", 0.42), true)
-		draw_rect(Rect2(0.0, 0.0, w, 5.0), Color("#A46B3E"), true)
-		draw_rect(Rect2(0.0, 5.0, w, 6.0), Color("#734523"), true)
-		draw_rect(Rect2(0.0, 0.0, w, 11.0), VintageTheme.INK, false, 2.4)
-
-
-class _StickerShopIcon extends Control:
-	var _sticker_id: String = StickerManager.ID_ROOK
-
-	func set_sticker(sticker_id: String) -> void:
-		_sticker_id = sticker_id
-		queue_redraw()
-
-	func _draw() -> void:
-		var c := size * 0.5
-		var s := clampf(minf(size.x, size.y) / 60.0, 0.70, 1.0)
-		match _sticker_id:
-			StickerManager.ID_ROOK:
-				var tower := PackedVector2Array([
-					c + Vector2(-14, -20) * s,
-					c + Vector2(-7, -20) * s,
-					c + Vector2(-7, -13) * s,
-					c + Vector2(-3, -13) * s,
-					c + Vector2(-3, -20) * s,
-					c + Vector2(3, -20) * s,
-					c + Vector2(3, -13) * s,
-					c + Vector2(7, -13) * s,
-					c + Vector2(7, -20) * s,
-					c + Vector2(14, -20) * s,
-					c + Vector2(14, -8) * s,
-					c + Vector2(10, -4) * s,
-					c + Vector2(11, 13) * s,
-					c + Vector2(16, 17) * s,
-					c + Vector2(16, 22) * s,
-					c + Vector2(-16, 22) * s,
-					c + Vector2(-16, 17) * s,
-					c + Vector2(-11, 13) * s,
-					c + Vector2(-10, -4) * s,
-					c + Vector2(-14, -8) * s,
-				])
-				draw_polyline(tower + PackedVector2Array([tower[0]]), Color("#080C12"), 3.2, true)
-				draw_colored_polygon(tower, Color("#94E2FF"))
-			StickerManager.ID_BISHOP:
-				draw_circle(c + Vector2(0, -19) * s, 4.0 * s, Color("#2ED573"))
-				var mitre := PackedVector2Array([
-					c + Vector2(0, -15) * s,
-					c + Vector2(11, -3) * s,
-					c + Vector2(9, 12) * s,
-					c + Vector2(15, 17) * s,
-					c + Vector2(15, 22) * s,
-					c + Vector2(-15, 22) * s,
-					c + Vector2(-15, 17) * s,
-					c + Vector2(-9, 12) * s,
-					c + Vector2(-11, -3) * s,
-				])
-				draw_polyline(mitre + PackedVector2Array([mitre[0]]), Color("#080C12"), 3.2, true)
-				draw_colored_polygon(mitre, Color("#2ED573"))
-				draw_line(c + Vector2(-5, -7) * s, c + Vector2(6, 4) * s, Color("#0B1016"), 2.4, true)
-			StickerManager.ID_PRISM:
-				var outer := PackedVector2Array([
-					c + Vector2(0, -23) * s,
-					c + Vector2(19, 0) * s,
-					c + Vector2(0, 23) * s,
-					c + Vector2(-19, 0) * s,
-				])
-				draw_polyline(outer + PackedVector2Array([outer[0]]), Color("#080C12"), 3.4, true)
-				draw_colored_polygon(PackedVector2Array([c, outer[0], outer[1]]), Color("#E0B0FF"))
-				draw_colored_polygon(PackedVector2Array([c, outer[1], outer[2]]), Color("#74EBD5"))
-				draw_colored_polygon(PackedVector2Array([c, outer[2], outer[3]]), Color("#C084FC"))
-				draw_colored_polygon(PackedVector2Array([c, outer[3], outer[0]]), Color("#FF9FF3"))
-				draw_polyline(outer + PackedVector2Array([outer[0]]), Color("#FFFFFF", 0.75), 1.4, true)
-				_draw_timer_pill(c + Vector2(16, 16) * s, str(StickerManager.PRISM_LIFETIME), Color("#C084FC"))
-			StickerManager.ID_BOMB:
-				var bc := c + Vector2(-2, 4) * s
-				draw_circle(bc, 16.0 * s, Color("#080C12"))
-				draw_circle(bc, 13.5 * s, Color("#242B35"))
-				draw_arc(bc + Vector2(-4, -4) * s, 8.0 * s, PI * 1.05, PI * 1.65, 10, Color("#95A5A6", 0.55), 2.2, true)
-				var cap := PackedVector2Array([
-					bc + Vector2(4, -14) * s,
-					bc + Vector2(11, -17) * s,
-					bc + Vector2(14, -12) * s,
-					bc + Vector2(7, -9) * s,
-				])
-				draw_polyline(cap + PackedVector2Array([cap[0]]), Color("#080C12"), 2.2, true)
-				draw_colored_polygon(cap, Color("#636E72"))
-				var fuse := PackedVector2Array([
-					bc + Vector2(10, -14) * s,
-					bc + Vector2(15, -21) * s,
-					bc + Vector2(20, -19) * s,
-				])
-				draw_polyline(fuse, Color("#B2BEC3"), 2.4, true)
-				var spark := bc + Vector2(20, -19) * s
-				draw_circle(spark, 5.5 * s, Color("#FF6B6B", 0.45))
-				draw_circle(spark, 3.8 * s, Color("#FF9F43"))
-				draw_circle(spark, 2.0 * s, Color("#FFF3B0"))
-				_draw_timer_pill(c + Vector2(16, 16) * s, str(StickerManager.BOMB_LIFETIME), Color("#FF9F43"))
-			StickerManager.ID_MASOCHIST:
-				var heart := PackedVector2Array([
-					c + Vector2(0, -8) * s,
-					c + Vector2(9, -21) * s,
-					c + Vector2(20, -17) * s,
-					c + Vector2(22, -4) * s,
-					c + Vector2(14, 4) * s,
-					c + Vector2(20, 10) * s,
-					c + Vector2(0, 22) * s,
-					c + Vector2(-20, 10) * s,
-					c + Vector2(-14, 4) * s,
-					c + Vector2(-22, -4) * s,
-					c + Vector2(-20, -17) * s,
-					c + Vector2(-9, -21) * s,
-				])
-				draw_polyline(heart + PackedVector2Array([heart[0]]), Color("#080C12"), 3.2, true)
-				draw_colored_polygon(heart, Color("#FF4D6D"))
-				draw_polyline(heart + PackedVector2Array([heart[0]]), Color("#FFB3C1", 0.8), 1.3, true)
-				draw_circle(c + Vector2(-8, -7) * s, 2.5 * s, Color("#0F172A"))
-				draw_circle(c + Vector2(8, -7) * s, 2.5 * s, Color("#0F172A"))
-				draw_line(c + Vector2(-6, 5) * s, c + Vector2(6, 5) * s, Color("#0F172A"), 2.2, true)
-			StickerManager.ID_DOUBLET:
-				var dsz := 21.0 * s
-				var die1 := Rect2(c + Vector2(-19, -19) * s, Vector2(dsz, dsz))
-				var die2 := Rect2(c + Vector2(-2, -2) * s, Vector2(dsz, dsz))
-				draw_rect(die1, Color("#080C12"), true)
-				draw_rect(die1.grow(-1.5), Color("#F8FAFC"), true)
-				draw_rect(die1.grow(-1.5), Color("#74EBD5"), false, 1.6)
-				draw_circle(c + Vector2(-14, -14) * s, 2.3 * s, Color("#0F172A"))
-				draw_circle(c + Vector2(-4, -4) * s, 2.3 * s, Color("#0F172A"))
-				draw_rect(die2, Color("#080C12"), true)
-				draw_rect(die2.grow(-1.5), Color("#F8FAFC"), true)
-				draw_rect(die2.grow(-1.5), Color("#74EBD5"), false, 1.6)
-				draw_circle(c + Vector2(4, 4) * s, 2.3 * s, Color("#0F172A"))
-				draw_circle(c + Vector2(14, 14) * s, 2.3 * s, Color("#0F172A"))
-			"":
-				draw_arc(c, 12.0 * s, 0.0, TAU, 16, Color("#7D6347"), 2.0, true)
-			_:
-				var bolt := PackedVector2Array([
-					c + Vector2(6, -24) * s,
-					c + Vector2(-15, 2) * s,
-					c + Vector2(-2, 2) * s,
-					c + Vector2(-9, 24) * s,
-					c + Vector2(15, -3) * s,
-					c + Vector2(2, -3) * s,
-				])
-				draw_polyline(bolt + PackedVector2Array([bolt[0]]), Color("#080C12"), 3.6, true)
-				draw_colored_polygon(bolt, Color("#FFE600"))
-				_draw_timer_pill(c + Vector2(16, 16) * s, str(StickerManager.LIGHTNING_LIFETIME), Color("#FFE600"))
-
-	func _draw_timer_pill(bp: Vector2, txt: String, col: Color) -> void:
-		var font := ThemeDB.fallback_font
-		if font == null:
-			return
-		draw_circle(bp, 8.8, Color("#0B1016"))
-		draw_arc(bp, 8.8, 0.0, TAU, 16, col, 1.5, true)
-		var ts := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10)
-		draw_string(font, bp + Vector2(-ts.x * 0.5, ts.y * 0.34), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, col)
-
-
-class _PigmentShopIcon extends Control:
-	var _color := Color("#0BE881")
-
-	func set_tint_color(c: Color) -> void:
-		_color = c
-		queue_redraw()
-
-	func _draw() -> void:
-		var c := size * 0.5
-		var s := clampf(minf(size.x, size.y) / 56.0, 0.72, 1.0)
-		var drop := PackedVector2Array([
-			c + Vector2(0, -19) * s,
-			c + Vector2(14, 2) * s,
-			c + Vector2(9, 15) * s,
-			c + Vector2(0, 19) * s,
-			c + Vector2(-9, 15) * s,
-			c + Vector2(-14, 2) * s,
-		])
-		draw_colored_polygon(drop, _color)
-		draw_polyline(drop + PackedVector2Array([drop[0]]), Color("#080C12"), 2.8, true)
-		var glint := PackedVector2Array([
-			c + Vector2(-5, -3) * s,
-			c + Vector2(-2, -9) * s,
-			c + Vector2(-1, -1) * s,
-		])
-		draw_colored_polygon(glint, Color(1, 1, 1, 0.60))
-
-
-class _PolishShopIcon extends Control:
-	var _color := Color("#FF3F34")
-
-	func set_tint_color(c: Color) -> void:
-		_color = c
-		queue_redraw()
-
-	func _draw() -> void:
-		var c := size * 0.5
-		var s := clampf(minf(size.x, size.y) / 56.0, 0.72, 1.0)
-		var frame := Rect2(c - Vector2(18, 18) * s, Vector2(36, 36) * s)
-		draw_rect(frame, Color("#0B1016"), true)
-		draw_rect(frame, _color.lightened(0.2), false, 2.0)
-		for gy in range(3):
-			for gx in range(3):
-				var cell := Rect2(c + Vector2(-14.5 + gx * 10.0, -14.5 + gy * 10.0) * s, Vector2(9, 9) * s)
-				var fill := _color if (gx == 1 and gy == 1) else _color.darkened(0.55)
-				draw_rect(cell, fill, true)
-		var sp := c + Vector2(13, -13) * s
-		draw_line(sp + Vector2(-4, 0) * s, sp + Vector2(4, 0) * s, Color("#FFFFFF"), 2.0)
-		draw_line(sp + Vector2(0, -4) * s, sp + Vector2(0, 4) * s, Color("#FFFFFF"), 2.0)
-
-
-class _WorkshopShopIcon extends Control:
-	var _mode: String = RunManager.WORKSHOP_PLATE
-	var _color := Color("#3B82F6")
-
-	func set_mode(mode: String) -> void:
-		_mode = mode
-		queue_redraw()
-
-	func set_tint_color(c: Color) -> void:
-		_color = c
-		queue_redraw()
-
-	func _draw() -> void:
-		var c := size * 0.5
-		var s := clampf(minf(size.x, size.y) / 52.0, 0.78, 1.05)
-		match _mode:
-			RunManager.WORKSHOP_PLATE:
-				var q := PackedVector2Array([
-					c + Vector2(0, -14) * s,
-					c + Vector2(14, 0) * s,
-					c + Vector2(0, 14) * s,
-					c + Vector2(-14, 0) * s,
-				])
-				draw_colored_polygon(q, _color)
-				draw_polyline(q + PackedVector2Array([q[0]]), Color("#080C12"), 2.6, true)
-				draw_polyline(q + PackedVector2Array([q[0]]), _color.lightened(0.4), 1.2, true)
-			RunManager.WORKSHOP_CORNER:
-				var top_f := PackedVector2Array([c + Vector2(0, -16) * s, c + Vector2(14, -8) * s, c + Vector2(0, 0), c + Vector2(-14, -8) * s])
-				var left_f := PackedVector2Array([c + Vector2(-14, -8) * s, c + Vector2(0, 0), c + Vector2(0, 16) * s, c + Vector2(-14, 8) * s])
-				var right_f := PackedVector2Array([c + Vector2(0, 0), c + Vector2(14, -8) * s, c + Vector2(14, 8) * s, c + Vector2(0, 16) * s])
-				draw_colored_polygon(top_f, _color)
-				draw_colored_polygon(left_f, _color.darkened(0.16))
-				draw_colored_polygon(right_f, _color.darkened(0.30))
-				for poly: PackedVector2Array in [top_f, left_f, right_f]:
-					draw_polyline(poly + PackedVector2Array([poly[0]]), Color("#080C12"), 1.8, true)
-			RunManager.WORKSHOP_TWEEZERS:
-				# Vintage crimson/steel U-shaped Magnetic Tweezers with glowing cyan magnet tips
-				var arm_l := PackedVector2Array([c + Vector2(-4, -15) * s, c + Vector2(-9, 6) * s, c + Vector2(-14, 13) * s, c + Vector2(-8, 15) * s, c + Vector2(-2, 4) * s, c + Vector2(1, -13) * s])
-				var arm_r := PackedVector2Array([c + Vector2(4, -15) * s, c + Vector2(9, 6) * s, c + Vector2(14, 13) * s, c + Vector2(8, 15) * s, c + Vector2(2, 4) * s, c + Vector2(-1, -13) * s])
-				draw_colored_polygon(arm_l, Color("#C0392B"))
-				draw_colored_polygon(arm_r, Color("#E2E8F0"))
-				draw_polyline(arm_l + PackedVector2Array([arm_l[0]]), Color("#080C12"), 1.8, true)
-				draw_polyline(arm_r + PackedVector2Array([arm_r[0]]), Color("#080C12"), 1.8, true)
-				draw_circle(c + Vector2(0, -14) * s, 4.2 * s, Color("#F9CA24"))
-				draw_arc(c + Vector2(0, -14) * s, 4.2 * s, 0.0, TAU, 14, Color("#080C12"), 1.8, true)
-				draw_circle(c + Vector2(-11, 14) * s, 3.0 * s, Color("#38BDF8"))
-				draw_circle(c + Vector2(11, 14) * s, 3.0 * s, Color("#38BDF8"))
-			_:
-				var handle := PackedVector2Array([c + Vector2(3, -15) * s, c + Vector2(12, -10) * s, c + Vector2(4, 2) * s, c + Vector2(-4, -3) * s])
-				var blade := PackedVector2Array([c + Vector2(-8, -5) * s, c + Vector2(5, 3) * s, c + Vector2(-4, 15) * s, c + Vector2(-16, 7) * s])
-				draw_colored_polygon(handle, Color("#FF9F43"))
-				draw_polyline(handle + PackedVector2Array([handle[0]]), Color("#080C12"), 2.0, true)
-				draw_colored_polygon(blade, Color("#E2E8F0"))
-				draw_polyline(blade + PackedVector2Array([blade[0]]), Color("#080C12"), 2.0, true)
-				draw_line(c + Vector2(-13, 8) * s, c + Vector2(-5, 14) * s, Color("#74EBD5"), 2.2, true)

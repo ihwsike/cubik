@@ -1,6 +1,14 @@
 shader_type canvas_item;
 
 uniform vec2 view_size = vec2(1152.0, 648.0);
+// How much of the cafe gives way to the scenery of a boss behind this picture.
+uniform float scenery = 0.0;
+// Colours of the cafe: they change with every stage.
+uniform vec3 tile_light = vec3(0.425, 0.328, 0.225);
+uniform vec3 tile_dark = vec3(0.145, 0.095, 0.062);
+uniform vec3 wall_tint = vec3(1.0);
+uniform vec3 wood_tint : source_color = vec3(1.0);
+uniform vec3 felt_tint : source_color = vec3(1.0);
 
 float sd_rounded_box(vec2 p, vec2 b, float r) {
 	vec2 q = abs(p) - b + vec2(r);
@@ -45,8 +53,8 @@ void fragment() {
 	// -------------------------------------------------------------------------
 	// 1. Brighter, High-Contrast 1930s Retro Cafe / Arcade Interior Backdrop
 	// -------------------------------------------------------------------------
-	vec3 wall_dark = vec3(0.215, 0.140, 0.088);
-	vec3 wall_warm = vec3(0.365, 0.232, 0.138);
+	vec3 wall_dark = vec3(0.215, 0.140, 0.088) * wall_tint;
+	vec3 wall_warm = vec3(0.365, 0.232, 0.138) * wall_tint;
 	vec3 col = mix(wall_warm, wall_dark, smoothstep(0.08, 0.72, length(uv - vec2(0.22, 0.14))));
 
 	// Richer vertical wooden wainscoting panels on upper & side walls
@@ -56,7 +64,7 @@ void fragment() {
 	float horizon_y = 0.36;
 
 	if (uv.y < horizon_y) {
-		col = mix(col, vec3(0.14, 0.085, 0.052), plank_seam * 0.56);
+		col = mix(col, vec3(0.14, 0.085, 0.052) * wall_tint, plank_seam * 0.56);
 		col += vec3(wood_grain_wall);
 
 		// Sunlit arched cafe window silhouettes (bright warm golden-cream glow)
@@ -75,9 +83,7 @@ void fragment() {
 		vec2 floor_p = vec2((uv.x - 0.5) / mix(0.38, 1.0, depth_t) * 9.5, 2.2 / depth_t);
 		float blur_amt = mix(0.40, 0.10, depth_t);
 		float chk = smooth_checker(floor_p, blur_amt);
-		vec3 tile_cream = vec3(0.265, 0.192, 0.128);
-		vec3 tile_espresso = vec3(0.175, 0.120, 0.080);
-		vec3 floor_col = mix(tile_espresso, tile_cream, chk);
+		vec3 floor_col = mix(tile_dark, tile_light, chk);
 		// Distance cafe haze blending cleanly into wall dado rail
 		float rail = smoothstep(0.018, 0.0, abs(uv.y - horizon_y));
 		col = mix(floor_col, wall_dark * 0.92, smoothstep(0.18, 0.0, uv.y - horizon_y));
@@ -101,7 +107,7 @@ void fragment() {
 	// 2. Central Polished Mahogany Cafe Table Surface
 	// -------------------------------------------------------------------------
 	vec2 table_center = vec2(view_size.x * 0.5, view_size.y * 0.56);
-	vec2 table_half = vec2(view_size.x * 0.305, view_size.y * 0.405);
+	vec2 table_half = mix(vec2(view_size.x * 0.305, view_size.y * 0.405), vec2(262.0, 232.0), smoothstep(0.0, 1.0, scenery));
 	float d_table = sd_rounded_box(px - table_center, table_half, 34.0);
 
 	// Soft warm floor shadow under the mahogany tabletop
@@ -125,6 +131,7 @@ void fragment() {
 		wood_col = mix(wood_col, vec3(0.085, 0.048, 0.028), table_rim_dark);
 		wood_col = mix(wood_col, vec3(0.82, 0.62, 0.28), table_brass_trim);
 
+		wood_col *= mix(vec3(1.0), wood_tint * 1.6, scenery);
 		float table_aa = smoothstep(1.6, -1.0, d_table);
 		col = mix(col, wood_col, table_aa);
 	}
@@ -155,19 +162,31 @@ void fragment() {
 		vec2 rel_cube = px - table_center;
 		vec2 hex_rot = vec2(rel_cube.y, rel_cube.x);
 		float d_hex_outer = abs(sd_hexagon(hex_rot, 136.0));
-		float hex_ring = smoothstep(2.0, 0.4, d_hex_outer) * 0.26;
+		float d_hex_inner = abs(sd_hexagon(hex_rot, 124.0));
+		float hex_ring = smoothstep(2.0, 0.4, d_hex_outer) * 0.34 + smoothstep(1.4, 0.3, d_hex_inner) * 0.18;
 		mat_col = mix(mat_col, vec3(0.82, 0.64, 0.28), hex_ring);
 
-		// Brass border + dark ink outline around the cubing mat
+		// Twin recessed vintage Stackmat tactile sockets on bottom-left & bottom-right of mat
+		vec2 lp = rotate2d(px - (table_center + vec2(-134.0, 136.0)), -0.18);
+		vec2 rp = rotate2d(px - (table_center + vec2(134.0, 136.0)), 0.18);
+		float d_palm = min(sd_rounded_box(lp, vec2(74.0, 29.0), 14.0), sd_rounded_box(rp, vec2(74.0, 29.0), 14.0));
+		mat_col = mix(mat_col, vec3(0.038, 0.048, 0.042), smoothstep(1.5, -2.0, d_palm) * 0.68);
+		mat_col = mix(mat_col, vec3(0.76, 0.58, 0.24), smoothstep(1.8, 0.3, abs(d_palm)) * 0.42);
+
+		// Art Deco brass double border + dark ink outline around the cubing mat
 		float brass_outer = smoothstep(2.8, 0.5, abs(d_mat + 4.0));
+		float brass_inner = smoothstep(1.6, 0.3, abs(d_mat + 11.0)) * 0.65;
 		float ink_edge = smoothstep(2.2, 0.4, abs(d_mat + 0.8));
 		vec3 brass_tone = mix(vec3(0.68, 0.48, 0.18), vec3(0.92, 0.76, 0.38), smoothstep(0.0, 1.0, 0.5 - uv.y + 0.5));
-		mat_col = mix(mat_col, brass_tone, brass_outer * 0.90);
+		mat_col = mix(mat_col, brass_tone, clamp(brass_outer * 0.90 + brass_inner * 0.55, 0.0, 1.0));
 		mat_col = mix(mat_col, vec3(0.11, 0.07, 0.045), ink_edge * 0.95);
 
+		mat_col *= mix(vec3(1.0), felt_tint * 1.6, scenery);
 		float edge_aa = smoothstep(1.5, -1.0, d_mat);
 		col = mix(col, mat_col, edge_aa);
 	}
 
-	COLOR = vec4(col, 1.0);
+	// Outside the table only its shadow stays.
+	float table_mask = smoothstep(1.6, -1.0, d_table);
+	COLOR = vec4(mix(col, mix(vec3(0.03, 0.02, 0.02), col, table_mask), scenery), mix(1.0, max(table_mask, exp(-max(d_table, 0.0) * 0.075) * 0.62), scenery));
 }

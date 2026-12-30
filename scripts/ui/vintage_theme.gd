@@ -1,7 +1,6 @@
 class_name VintageTheme
 extends RefCounted
-## Shared 1930s parchment-and-ink palette, type scale, card styling and Rubber Hose button bounce.
-## Rule of thumb: one ink outline per object. Anything inside a card uses make_flat().
+## Shared 1930s vintage parchment/ink card styling, color palette, and Rubber Hose button bounce.
 
 const PARCHMENT := Color("#F2E4C6")
 const PARCHMENT_INNER := Color("#E5D2AB")
@@ -16,26 +15,24 @@ const INK_DEEP := Color("#18100A")
 const INK_TEXT := Color("#23170D")
 const INK_MUTED := Color("#4A321E")
 
+const CHIP_PILL_BG := Color("#F2E4C6")
 const CHIP_BLUE_TEXT := Color("#195EC9")
 const CHIP_BLUE_POPUP := Color("#45A6FF")
 const CHIP_BLUE_HEX := "#195EC9"
 
+const MULT_PILL_BG := Color("#F2E4C6")
 const MULT_WINE_TEXT := Color("#CC4812")
 const MULT_ORANGE_POPUP := Color("#FF7D33")
 const MULT_WINE_HEX := "#CC4812"
 const MULT_CREAM_OUTLINE := Color("#FAF0D2")
 const MULT_OUTLINE_HEX := "#F8E5B8"
 
-## One typeface, three cuts. Number uses tabular figures so counters do not jitter.
-const FONT_TEXT := preload("res://fonts/jost_text.tres")
-const FONT_BOLD := preload("res://fonts/jost_bold.tres")
-const FONT_NUMBER := preload("res://fonts/jost_number.tres")
-
-## The whole UI uses these four text sizes.
-const SIZE_S := 12
-const SIZE_M := 14
-const SIZE_L := 17
-const SIZE_XL := 22
+## One pixel typeface. Its pixels land exactly on screen pixels in Full HD at these three sizes.
+const PIXEL := preload("res://fonts/craft.ttf")
+const PIXEL_BOLD := preload("res://fonts/craft_bold.ttf")
+const SIZE_SMALL := 12
+const SIZE_BODY := 18
+const SIZE_TITLE := 24
 
 const INK_GOLD := Color("#8A5000")
 const INK_EMERALD := Color("#17633B")
@@ -58,44 +55,156 @@ const UMBER_LIGHT := Color("#664C36")
 const BACKDROP := Color(0.08, 0.05, 0.03, 0.80)
 
 
-## A card or button lying on the table: ink outline and, when raised, a soft shadow.
-static func make_style(bg: Color, border: Color = INK, border_w: int = 2, radius: int = 10, raised: bool = true) -> StyleBoxFlat:
+static func make_style(
+	bg: Color,
+	border: Color = INK,
+	border_w: int = 3,
+	radius: int = 12,
+	shadow_offset: Vector2 = Vector2(3, 4),
+	shadow_size: int = 1
+) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bg
 	sb.border_color = border
 	sb.set_border_width_all(border_w)
 	sb.set_corner_radius_all(radius)
-	if raised:
-		sb.shadow_color = Color(INK, 0.30)
-		sb.shadow_size = 5
-		sb.shadow_offset = Vector2(0.0, 2.0)
+	if shadow_size > 0 and shadow_offset.length_squared() > 0.0:
+		sb.shadow_color = Color("#18100A", 0.90)
+		sb.shadow_size = shadow_size
+		sb.shadow_offset = shadow_offset
+	elif shadow_size > 0:
+		sb.shadow_color = Color("#18100A", 0.72)
+		sb.shadow_size = shadow_size
 	return sb
 
 
-## A tinted area inside a card: no outline, no shadow.
-static func make_flat(bg: Color, radius: int = 8) -> StyleBoxFlat:
-	return make_style(bg, bg, 0, radius, false)
-
-
-static func style_chip_label(lbl: Label, on_dark_bg: bool = false) -> void:
-	lbl.add_theme_font_override("font", FONT_NUMBER)
-	lbl.add_theme_color_override("font_color", CHIP_BLUE_POPUP if on_dark_bg else CHIP_BLUE_TEXT)
+static func style_chip_label(lbl: Label, on_dark_bg: bool = false, _outline_sz: int = 0) -> void:
+	if lbl == null:
+		return
+	lbl.add_theme_font_override("font", PIXEL_BOLD)
+	lbl.remove_theme_color_override("font_outline_color")
+	lbl.add_theme_constant_override("outline_size", 0)
 	if on_dark_bg:
-		_lift_label(lbl)
+		lbl.add_theme_color_override("font_color", CHIP_BLUE_POPUP)
+		lbl.add_theme_color_override("font_shadow_color", Color("#0C0805", 0.94))
+		lbl.add_theme_constant_override("shadow_offset_x", 2)
+		lbl.add_theme_constant_override("shadow_offset_y", 2)
+	else:
+		lbl.add_theme_color_override("font_color", CHIP_BLUE_TEXT)
+		lbl.add_theme_color_override("font_shadow_color", Color("#18100A", 0.28))
+		lbl.add_theme_constant_override("shadow_offset_x", 1)
+		lbl.add_theme_constant_override("shadow_offset_y", 2)
 
 
-static func style_mult_label(lbl: Label, on_dark_bg: bool = false) -> void:
-	lbl.add_theme_font_override("font", FONT_NUMBER)
-	lbl.add_theme_color_override("font_color", MULT_ORANGE_POPUP if on_dark_bg else MULT_WINE_TEXT)
+static func style_mult_label(lbl: Label, on_dark_bg: bool = false, _outline_sz: int = 0) -> void:
+	if lbl == null:
+		return
+	lbl.add_theme_font_override("font", PIXEL_BOLD)
+	lbl.remove_theme_color_override("font_outline_color")
+	lbl.add_theme_constant_override("outline_size", 0)
 	if on_dark_bg:
-		_lift_label(lbl)
+		lbl.add_theme_color_override("font_color", MULT_ORANGE_POPUP)
+		lbl.add_theme_color_override("font_shadow_color", Color("#0C0805", 0.94))
+		lbl.add_theme_constant_override("shadow_offset_x", 2)
+		lbl.add_theme_constant_override("shadow_offset_y", 2)
+	else:
+		lbl.add_theme_color_override("font_color", MULT_WINE_TEXT)
+		lbl.add_theme_color_override("font_shadow_color", Color("#18100A", 0.28))
+		lbl.add_theme_constant_override("shadow_offset_x", 1)
+		lbl.add_theme_constant_override("shadow_offset_y", 2)
 
 
-## Numbers that pop up over the cube have no card behind them, so they carry their own shadow.
-static func _lift_label(lbl: Label) -> void:
-	lbl.add_theme_color_override("font_shadow_color", Color("#0C0805", 0.94))
+static func attach_cartoon_frame(panel: Control, add_inner_line: bool = true, add_rivets: bool = true, inner_inset: float = 5.5) -> void:
+	if panel == null or panel.has_node("_VintageFrameOverlay"):
+		return
+	var deco := _VintageFrameOverlay.new()
+	deco.name = "_VintageFrameOverlay"
+	deco.draw_inner_line = add_inner_line
+	deco.draw_rivets = add_rivets
+	deco.inset = inner_inset
+	deco.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	deco.z_index = 2
+	deco.set_anchors_preset(Control.PRESET_FULL_RECT)
+	panel.add_child(deco)
+	panel.resized.connect(deco.queue_redraw)
+
+
+## The wooden signboard from the shop, for any screen title.
+static func style_title_plaque(lbl: Label, wood: Color = Color("#3C2415"), font_size: int = SIZE_TITLE) -> void:
+	var board := make_style(wood, INK, 3, 10, Vector2(2, 3), 1)
+	board.content_margin_left = 24.0
+	board.content_margin_right = 24.0
+	board.content_margin_top = 8.0
+	board.content_margin_bottom = 6.0
+	lbl.add_theme_stylebox_override("normal", board)
+	lbl.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	lbl.add_theme_font_override("font", PIXEL_BOLD)
+	lbl.add_theme_font_size_override("font_size", font_size)
+	lbl.add_theme_color_override("font_color", Color("#FCE6A8"))
+	lbl.add_theme_color_override("font_shadow_color", INK)
 	lbl.add_theme_constant_override("shadow_offset_x", 1)
 	lbl.add_theme_constant_override("shadow_offset_y", 2)
+	attach_cartoon_frame(lbl, true, true, 3.5)
+
+
+## Ink outline for a plain colour swatch, so a white boss is visible on parchment.
+static func outline_swatch(swatch: ColorRect) -> void:
+	swatch.draw.connect(func() -> void:
+		swatch.draw_rect(Rect2(Vector2.ZERO, swatch.size), INK, false, 2.0)
+	)
+
+
+class _VintageFrameOverlay extends Control:
+	var draw_inner_line: bool = true
+	var draw_rivets: bool = true
+	var inset: float = 5.5
+
+	func _draw() -> void:
+		var parent_ctrl := get_parent() as Control
+		if parent_ctrl == null:
+			return
+		var full := Rect2(-position, parent_ctrl.size)
+		if full.size.x < 24.0 or full.size.y < 24.0:
+			return
+		var inner := full.grow(-inset)
+		if draw_inner_line:
+			var r_col := Color(INK.r, INK.g, INK.b, 0.28)
+			var pts := PackedVector2Array([
+				inner.position,
+				Vector2(inner.end.x, inner.position.y),
+				inner.end,
+				Vector2(inner.position.x, inner.end.y),
+				inner.position,
+			])
+			draw_polyline(pts, r_col, 1.3, true)
+			# Subtle corner cartoon ink ticks
+			var tick := minf(8.0, minf(inner.size.x, inner.size.y) * 0.22)
+			var t_col := Color(INK.r, INK.g, INK.b, 0.58)
+			var c_tl := inner.position
+			var c_tr := Vector2(inner.end.x, inner.position.y)
+			var c_br := inner.end
+			var c_bl := Vector2(inner.position.x, inner.end.y)
+			draw_line(c_tl, c_tl + Vector2(tick, 0.0), t_col, 1.8, true)
+			draw_line(c_tl, c_tl + Vector2(0.0, tick), t_col, 1.8, true)
+			draw_line(c_tr, c_tr + Vector2(-tick, 0.0), t_col, 1.8, true)
+			draw_line(c_tr, c_tr + Vector2(0.0, tick), t_col, 1.8, true)
+			draw_line(c_br, c_br + Vector2(-tick, 0.0), t_col, 1.8, true)
+			draw_line(c_br, c_br + Vector2(0.0, -tick), t_col, 1.8, true)
+			draw_line(c_bl, c_bl + Vector2(tick, 0.0), t_col, 1.8, true)
+			draw_line(c_bl, c_bl + Vector2(0.0, -tick), t_col, 1.8, true)
+
+		if draw_rivets:
+			var r_off := inset + 4.0
+			var corners: Array[Vector2] = [
+				full.position + Vector2(r_off, r_off),
+				Vector2(full.end.x - r_off, full.position.y + r_off),
+				full.end - Vector2(r_off, r_off),
+				Vector2(full.position.x + r_off, full.end.y - r_off),
+			]
+			for c in corners:
+				draw_circle(c, 2.7, INK)
+				draw_circle(c, 1.5, BRASS_LIGHT)
+				draw_circle(c - Vector2(0.4, 0.4), 0.6, Color("#FFF7DD"))
 
 
 static func style_button(
@@ -111,41 +220,41 @@ static func style_button(
 	btn.add_theme_color_override("font_color", text_col)
 	btn.add_theme_color_override("font_hover_color", text_col)
 	btn.add_theme_color_override("font_pressed_color", text_col)
-	var styles := {"normal": bg, "hover": hover, "pressed": bg.darkened(0.12)}
-	for state: String in styles:
-		var sb := make_style(styles[state], border, border_w, radius, state != "pressed")
-		sb.content_margin_left = 10.0
-		sb.content_margin_right = 10.0
+	if not btn.has_theme_font_override("font"):
+		btn.add_theme_font_override("font", PIXEL_BOLD)
+	var states := {
+		"normal": make_style(bg, border, border_w, radius, Vector2(3, 3), 1),
+		"hover": make_style(hover, INK, border_w, radius, Vector2(4, 4), 1),
+		"pressed": make_style(bg.darkened(0.16), INK, border_w, radius, Vector2(1, 1), 1),
+	}
+	for state: String in states:
+		var sb: StyleBoxFlat = states[state]
+		sb.content_margin_left = 11.0
+		sb.content_margin_right = 11.0
 		btn.add_theme_stylebox_override(state, sb)
 	attach_rubber_hose(btn)
-
-
-## For everything that is not the main action on screen.
-static func style_quiet_button(btn: Button, radius: int = 10) -> void:
-	style_button(btn, PARCHMENT_INNER, PARCHMENT_DEEP, INK, INK_TEXT, radius)
 
 
 static func style_gold_button(btn: Button, radius: int = 10) -> void:
 	style_button(btn, BRASS, BRASS_LIGHT, INK, INK_TEXT, radius, 2)
 
 
-## [param done] marks something already bought or applied rather than unavailable.
-static func style_disabled_button(btn: Button, done: bool = false) -> void:
-	btn.add_theme_stylebox_override("disabled", make_flat(Color("#D5E7CE") if done else PARCHMENT_DEEP, 10))
-	btn.add_theme_color_override("font_disabled_color", INK_EMERALD if done else INK_MUTED)
+static func style_disabled_button(btn: Button, border: Color = Color("#7D6347"), text_col: Color = Color("#6B533B"), bg: Color = Color("#D7C39B"), radius: int = 10) -> void:
+	btn.add_theme_stylebox_override("disabled", make_style(bg, border, 2, radius, Vector2(1, 2), 1))
+	btn.add_theme_color_override("font_disabled_color", text_col)
 
 
 static func style_slider(slider: HSlider) -> void:
 	slider.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	var track := make_flat(Color("#BFA577"), 4)
+	var track := make_style(UMBER, INK, 2, 5, Vector2.ZERO, 0)
 	track.content_margin_top = 4.0
 	track.content_margin_bottom = 4.0
-	var fill := make_flat(BRASS, 4)
+	var fill := make_style(BRASS, INK, 2, 5, Vector2.ZERO, 0)
 	fill.content_margin_top = 4.0
 	fill.content_margin_bottom = 4.0
 	slider.add_theme_stylebox_override("slider", track)
 	slider.add_theme_stylebox_override("grabber_area", fill)
-	slider.add_theme_stylebox_override("grabber_area_highlight", make_flat(BRASS_LIGHT, 4))
+	slider.add_theme_stylebox_override("grabber_area_highlight", make_style(BRASS_LIGHT, INK, 2, 5, Vector2.ZERO, 0))
 
 
 static func attach_rubber_hose(btn: Control, hover_scale: float = 1.055) -> void:

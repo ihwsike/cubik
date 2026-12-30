@@ -572,6 +572,44 @@ func test_boss_avatar_panel_hp_follows_score() -> void:
 	assert_eq(panel.hp_label.text, "HP: 2000 / 2000")
 
 
+func test_boss_mood_follows_hp_and_moves() -> void:
+	if Engine.is_editor_hint():
+		skip("UI scripts are not @tool, run this suite from a running scene")
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	var panel: Control = track((load("res://scenes/boss_avatar_panel.tscn") as PackedScene).instantiate())
+	tree.root.add_child(panel)
+	var rm := RunManager.new()
+	rm.current_level_in_stage = RunManager.LEVELS_PER_STAGE
+	for stage in range(1, RunManager.MAX_MAIN_STAGE):
+		rm.current_stage = stage
+		var target := 900 + stage
+		panel.update_from_run(rm, 0, target)
+		assert_eq(panel._actor.mood, BossActor.Mood.CALM)
+
+		# Less than a third of the bar is lost, then exactly a third
+		panel.set_score(299, target)
+		assert_eq(panel._actor.mood, BossActor.Mood.CALM)
+		panel.set_score(ceili(target / 3.0), target)
+		assert_eq(panel._actor.mood, BossActor.Mood.ANGRY)
+
+		# Out of moves: the boss laughs, a new attempt calms it down
+		panel.gloat()
+		assert_eq(panel._actor.mood, BossActor.Mood.LAUGHING)
+		panel.update_from_run(rm, 0, target)
+		assert_eq(panel._actor.mood, BossActor.Mood.CALM)
+
+		# Less than a third is left
+		panel.set_score(ceili(target * 2 / 3.0) + 1, target)
+		assert_eq(panel._actor.mood, BossActor.Mood.SAD)
+
+		# A beaten boss does not laugh
+		panel.set_score(target, target)
+		panel.gloat()
+		assert_true(panel._actor.is_defeated)
+		assert_eq(panel._actor.mood, BossActor.Mood.CALM)
+
+
 func test_boss_avatar_panel_final_boss_phases() -> void:
 	if Engine.is_editor_hint():
 		skip("UI scripts are not @tool, run this suite from a running scene")
@@ -614,25 +652,30 @@ func test_paper_fold_collapses_to_title_and_back() -> void:
 	title.text = "КОМБИНАЦИИ"
 	var body := Label.new()
 	body.text = "1\n2\n3\n4\n5"
-	panel.add_child(list)
+	var pad := MarginContainer.new()
+	pad.add_theme_constant_override("margin_left", 12)
+	panel.add_child(pad)
+	pad.add_child(list)
 	list.add_child(title)
 	list.add_child(body)
 	tree.root.add_child(panel)
-	var fold: Node = load("res://scripts/ui/paper_fold.gd").new(panel, title, -2.0)
+	var skin := CrumpledPaper.new()
+	var fold: Node = load("res://scripts/ui/paper_fold.gd").new(panel, title, -2.0, skin)
 	panel.add_child(fold)
 	panel.reset_size()
 	var open_size := panel.size
-	var open_style := panel.get_theme_stylebox("panel")
-	assert_eq(title.text, "КОМБИНАЦИИ ▾")
+	assert_false(fold.button.is_folded)
+	assert_eq(fold.button.tooltip_text, "Свернуть")
 
-	fold.toggle()
+	fold.button.pressed.emit()
 	fold._tween.custom_step(10.0)
-	assert_true(fold.is_folded)
+	assert_true(fold.is_folded and skin.is_folded)
 	assert_false(body.visible)
-	assert_eq(title.text, "КОМБИНАЦИИ ▸")
+	assert_true(fold.button.is_folded and fold.button.is_visible_in_tree(), "The tab must keep its button")
+	assert_eq(fold.button.tooltip_text, "Развернуть")
 	assert_true(panel.size.x < open_size.x and panel.size.y < open_size.y, "Folded card must free space")
 
-	# An impatient double click on the tab must not lose the card's own background
+	# An impatient double click on the tab must not add its margins twice
 	fold.toggle()
 	fold.toggle()
 	fold._tween.custom_step(10.0)
@@ -643,10 +686,29 @@ func test_paper_fold_collapses_to_title_and_back() -> void:
 	assert_false(fold.is_folded)
 	assert_true(body.visible)
 	assert_eq(panel.size, open_size)
-	assert_eq(panel.get_theme_stylebox("panel"), open_style)
+	assert_false(skin.is_folded)
+	assert_eq(skin.squeeze, 0.0)
+	assert_eq(pad.get_theme_constant("margin_left"), 12)
 	assert_eq(panel.scale, Vector2.ONE)
 	assert_eq(panel.rotation, 0.0)
 	assert_eq(panel.modulate.a, 1.0)
+
+
+func test_wanted_posters_make_room_for_a_boss() -> void:
+	var posters: WantedPosters = track(WantedPosters.new())
+	for texture in posters._textures:
+		assert_true(texture != null)
+	assert_eq(posters._textures.size(), RunManager.BOSSES.size())
+	posters.show_stage(2, false)
+	posters.make_room_for(20)
+	var full := posters.custom_minimum_size.y
+	posters.show_stage(2, true)
+	posters.make_room_for(4)
+	assert_true(posters.custom_minimum_size.y > 0.0 and posters.custom_minimum_size.y < full)
+	posters.make_room_for(20)
+	assert_eq(posters.custom_minimum_size.y, 0.0)
+	posters.show_stage(2, true)
+	assert_eq(posters.custom_minimum_size.y, 0.0, "A refresh must keep the room for a long note")
 
 
 func test_run_manager_progression_and_endless() -> void:
@@ -689,7 +751,7 @@ func test_run_manager_progression_and_endless() -> void:
 	assert_eq(rm.get_boss_info()["name"], "Жёлтая грань")
 
 	# Verify all 7 bosses metadata & Stage 7 reveal on boss fight
-	var expected_colors := ["#F5F5F5", "#FFD600", "#00E676", "#2979FF", "#FF1744", "#FF9100", "#7C4DFF"]
+	var expected_colors := ["#F5F5F5", "#FFD600", "#00E676", "#2979FF", "#FF9100", "#FF1744", "#7C4DFF"]
 	for s in range(1, 8):
 		var b := rm.get_boss_info(s)
 		assert_eq(b["color"], Color(expected_colors[s - 1]))
@@ -1701,6 +1763,26 @@ func test_workshop_plate_corner_and_scraper() -> void:
 	var fail_blank := rm.use_scraper_tool(0, blank_cube, CubeLogic.Face.F, 0)
 	assert_false(bool(fail_blank["applied"]))
 	assert_eq(rm.tool_slots.size(), 1) # Scraper preserved!
+
+
+func test_every_item_has_an_icon_and_an_effect() -> void:
+	var tinted: Array[String] = ["pigment", "polish", RunManager.WORKSHOP_PLATE, RunManager.WORKSHOP_CORNER]
+	var ids: Array[String] = tinted + ([RunManager.WORKSHOP_SCRAPER, RunManager.WORKSHOP_TWEEZERS] as Array[String])
+	for sid in StickerManager.get_shop_offer_ids():
+		ids.append(String(sid))
+	for id in ids:
+		assert_true(ItemIcons.texture(id) != null, "No icon for '%s'" % id)
+		assert_eq(ItemIcons.texture(id + "_tint") != null, id in tinted)
+		assert_true(ItemEffects.of(id)["facts"].size() > 0, "No effect for '%s'" % id)
+
+	# The shelves of the kiosk show the item that is on offer
+	var shop := ShopPanel.new()
+	shop._build_ui()
+	for slot: Dictionary in shop._shelf_slots.values():
+		for key: String in slot["icons"]:
+			if key != "sticker":
+				assert_eq(slot["icons"][key].id, key)
+	shop.free()
 
 
 func test_shop_four_categories_and_fixed_layout() -> void:

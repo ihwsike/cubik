@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://dttpscr25sjq1"
-path="res://.godot/imported/Jost.ttf-d8d6ec25fe58dd2033fed68bc2c1c622.fontdata"
+uid="uid://bsfu7kmtnhmig"
+path="res://.godot/imported/craft.ttf-f6b27736819e36d6398a807929aa9361.fontdata"
 
 [deps]
 
-source_file="res://fonts/Jost.ttf"
-dest_files=["res://.godot/imported/Jost.ttf-d8d6ec25fe58dd2033fed68bc2c1c622.fontdata"]
+source_file="res://fonts/craft.ttf"
+dest_files=["res://.godot/imported/craft.ttf-f6b27736819e36d6398a807929aa9361.fontdata"]
 
 [params]
 

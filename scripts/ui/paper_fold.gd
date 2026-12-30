@@ -1,7 +1,8 @@
 class_name PaperFold
 extends Node
-## Lets a parchment card be crumpled into a small title tab and smoothed back out.
-## Clicking the title toggles it; a crumpled card reacts to a click anywhere on it.
+## Lets a card be folded into a small title tab and opened again. A [FoldSkin] draws both states.
+## The button next to the title toggles it, and so does a click on the title;
+## a folded card reacts to a click anywhere on it.
 ## Everything next to the title in its container is treated as the card's content.
 
 ## The card has just changed size, so its neighbours may need to move.
@@ -13,35 +14,55 @@ const CRUMPLE_ANGLE := deg_to_rad(3.0)
 ## The card twists around its title, which stays put in both states.
 const PIVOT := Vector2(60.0, 18.0)
 
+const MARGINS: Array[String] = ["margin_left", "margin_top", "margin_right", "margin_bottom"]
+
 var is_folded := false
+var button: FoldButton
 
 var _panel: PanelContainer
 var _title: Label
-var _title_text: String
 var _open_width: float
-var _open_style: StyleBox
 var _rest_angle: float
-var _crumpled_paper: _CrumpledPaper
+var _skin: FoldSkin
+var _pad: MarginContainer
+var _open_margins: Array[int] = []
 var _tween: Tween
 
 
-## [param tilt_deg] is how far the crumpled tab stays turned; its sign sets the twist direction.
-func _init(panel: PanelContainer, title: Label, tilt_deg: float) -> void:
+## [param tilt_deg] is how far the folded tab stays turned; its sign sets the twist direction.
+func _init(panel: PanelContainer, title: Label, tilt_deg: float, skin: FoldSkin) -> void:
 	_panel = panel
+	_skin = skin
+	_pad = title.get_parent().get_parent() as MarginContainer
+	for side in MARGINS:
+		_open_margins.append(_pad.get_theme_constant(side))
 	_title = title
-	_title_text = title.text
 	_open_width = panel.custom_minimum_size.x
 	_rest_angle = deg_to_rad(tilt_deg)
 	_panel.pivot_offset = PIVOT
 	# The title passes clicks up to the panel, which is the only place that handles them.
 	_title.mouse_filter = Control.MOUSE_FILTER_PASS
 	_title.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	button = FoldButton.new()
+	button.pressed.connect(toggle)
+	_title.add_child(button)
+	button.anchor_left = 1.0
+	button.anchor_right = 1.0
+	button.anchor_top = 0.5
+	button.anchor_bottom = 0.5
+	button.offset_left = -FoldButton.SIDE.x
+	button.offset_right = 0.0
+	button.offset_top = -FoldButton.SIDE.y * 0.5
+	button.offset_bottom = FoldButton.SIDE.y * 0.5
+	# Room for the button when the card is only as wide as its title.
+	var text_width := title.get_theme_font("font").get_string_size(title.text, HORIZONTAL_ALIGNMENT_LEFT, -1, title.get_theme_font_size("font_size")).x
+	_title.custom_minimum_size.x = ceilf(text_width) + 14.0 + FoldButton.SIDE.x
 	_panel.gui_input.connect(_on_panel_gui_input)
-	_crumpled_paper = _CrumpledPaper.new()
-	_crumpled_paper.visible = false
-	_crumpled_paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_panel.add_child(_crumpled_paper)
-	_panel.move_child(_crumpled_paper, 0)
+	var no_frame := StyleBoxEmpty.new()
+	no_frame.set_content_margin_all(3.0)
+	_panel.add_theme_stylebox_override("panel", no_frame)
+	_panel.add_child(_skin)
+	_panel.move_child(_skin, 0)
 	_update_title()
 
 
@@ -54,24 +75,22 @@ func toggle() -> void:
 	_tween.tween_property(_panel, "scale", Vector2(0.94, 0.72), CRUMPLE_DURATION).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	_tween.parallel().tween_property(_panel, "rotation", twist, CRUMPLE_DURATION)
 	_tween.parallel().tween_property(_panel, "modulate:a", 0.45, CRUMPLE_DURATION)
+	_tween.parallel().tween_property(_skin, "squeeze", 1.0, CRUMPLE_DURATION)
 	_tween.tween_callback(_apply_state)
 	_tween.tween_property(_panel, "scale", Vector2.ONE, SMOOTH_DURATION).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_tween.parallel().tween_property(_panel, "rotation", _rest_angle if is_folded else 0.0, SMOOTH_DURATION).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_tween.parallel().tween_property(_panel, "modulate:a", 1.0, SMOOTH_DURATION * 0.6)
+	_tween.parallel().tween_property(_skin, "squeeze", 0.0, SMOOTH_DURATION * 2.5).set_ease(Tween.EASE_OUT)
 
 
 func _apply_state() -> void:
 	for sibling in _title.get_parent().get_children():
 		if sibling != _title:
 			(sibling as Control).visible = not is_folded
-	if is_folded:
-		# A quick double click can land here twice in a row: keep the card's own style, not the empty one.
-		if not _crumpled_paper.visible:
-			_open_style = _panel.get_theme_stylebox("panel")
-		_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	elif _open_style != null:
-		_panel.add_theme_stylebox_override("panel", _open_style)
-	_crumpled_paper.visible = is_folded
+	var extra := _skin.folded_margins() if is_folded else Vector4.ZERO
+	for i in MARGINS.size():
+		_pad.add_theme_constant_override(MARGINS[i], _open_margins[i] + int(extra[i]))
+	_skin.set_folded(is_folded)
 	_panel.custom_minimum_size.x = 0.0 if is_folded else _open_width
 	_panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if is_folded else Control.CURSOR_ARROW
 	_update_title()
@@ -80,8 +99,9 @@ func _apply_state() -> void:
 
 
 func _update_title() -> void:
-	_title.text = "%s %s" % [_title_text, "▸" if is_folded else "▾"]
-	_title.tooltip_text = "Расправить" if is_folded else "Смять"
+	button.is_folded = is_folded
+	button.tooltip_text = "Развернуть" if is_folded else "Свернуть"
+	_title.tooltip_text = button.tooltip_text
 
 
 func _on_panel_gui_input(event: InputEvent) -> void:
@@ -93,41 +113,30 @@ func _on_panel_gui_input(event: InputEvent) -> void:
 		toggle()
 
 
-## Ragged scrap of parchment with creases, drawn in place of the card's neat edge.
-class _CrumpledPaper extends Control:
-	const EDGE_STEP := 15.0
-	const JITTER: Array[float] = [0.0, 3.2, 0.8, 4.0, 1.6, 2.6, 0.2, 3.6, 1.2]
+## A small brass-rimmed button: a chevron up folds the card, a chevron down opens it.
+class FoldButton extends Button:
+	const SIDE := Vector2(28, 24)
+
+	var is_folded := false:
+		set(value):
+			is_folded = value
+			queue_redraw()
+
+	func _init() -> void:
+		custom_minimum_size = SIDE
+		size = SIDE
+		focus_mode = Control.FOCUS_NONE
+		VintageTheme.style_button(self, VintageTheme.UMBER, VintageTheme.TERRACOTTA, VintageTheme.INK, Color("#FFF7E6"), 7, 2)
+		for state in ["normal", "hover", "pressed"]:
+			var box := get_theme_stylebox(state) as StyleBoxFlat
+			box.shadow_offset = Vector2(1, 2)
+			box.set_content_margin_all(0.0)
 
 	func _draw() -> void:
-		var outline := _ragged_outline()
-		var shadow := PackedVector2Array()
-		for p in outline:
-			shadow.append(p + Vector2(3.0, 4.0))
-		draw_colored_polygon(shadow, Color(VintageTheme.INK, 0.85))
-		draw_colored_polygon(outline, VintageTheme.PARCHMENT)
-		# Creases: a dark fold with a light ridge beside it
-		for crease: Array in [
-			[Vector2(0.04, 0.72), Vector2(0.30, 0.10)],
-			[Vector2(0.24, 0.94), Vector2(0.46, 0.42)],
-			[Vector2(0.46, 0.42), Vector2(0.62, 0.06)],
-			[Vector2(0.46, 0.42), Vector2(0.80, 0.92)],
-			[Vector2(0.74, 0.10), Vector2(0.97, 0.58)],
-		]:
-			var from: Vector2 = crease[0] * size
-			var to: Vector2 = crease[1] * size
-			draw_line(from, to, Color(VintageTheme.INK_MUTED, 0.30), 1.6, true)
-			draw_line(from + Vector2(1.6, 1.0), to + Vector2(1.6, 1.0), Color(1.0, 0.98, 0.90, 0.65), 1.4, true)
-		outline.append(outline[0])
-		draw_polyline(outline, VintageTheme.INK, 2.6, true)
+		var c := size * 0.5
+		var up := 1.0 if is_folded else -1.0
+		draw_rect(Rect2(Vector2.ZERO, size).grow(-3.4), Color(VintageTheme.BRASS_LIGHT, 0.75), false, 1.2)
+		var chevron := PackedVector2Array([c + Vector2(-6, -3 * up), c + Vector2(0, 3 * up), c + Vector2(6, -3 * up)])
+		draw_polyline(chevron, VintageTheme.INK, 5.6, true)
+		draw_polyline(chevron, Color("#FFE9A8"), 3.0, true)
 
-	func _ragged_outline() -> PackedVector2Array:
-		var corners: Array[Vector2] = [Vector2.ZERO, Vector2(size.x, 0.0), size, Vector2(0.0, size.y)]
-		var points := PackedVector2Array()
-		for side in range(4):
-			var from := corners[side]
-			var to := corners[(side + 1) % 4]
-			var inward := (to - from).normalized().orthogonal() * -1.0
-			var steps := maxi(2, roundi(from.distance_to(to) / EDGE_STEP))
-			for i in range(steps):
-				points.append(from.lerp(to, float(i) / steps) + inward * JITTER[(side * 2 + i) % JITTER.size()])
-		return points

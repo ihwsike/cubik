@@ -485,6 +485,232 @@ func test_settings_manager_presets_and_clamping() -> void:
 	assert_false(sm.dev_mode_enabled)
 
 
+func test_settings_manager_resolution() -> void:
+	var sm_script := load("res://scripts/core/settings_manager.gd")
+	var full_hd := Vector2i(1920, 1080)
+	assert_eq(sm_script.RESOLUTION_DEFAULT, full_hd)
+	assert_true(sm_script.RESOLUTIONS.has(full_hd))
+	for res: Vector2i in sm_script.RESOLUTIONS:
+		assert_true(res.x <= full_hd.x and res.y <= full_hd.y, "%s must not exceed Full HD" % res)
+
+	var sm: Node = track(sm_script.new())
+	sm.reset_defaults()
+	assert_eq(sm.resolution, full_hd)
+
+	# The choice survives a restart
+	sm.set_resolution(Vector2i(1280, 720))
+	assert_eq(sm.resolution, Vector2i(1280, 720))
+	var sm_reloaded: Node = track(sm_script.new())
+	sm_reloaded.load_settings()
+	assert_eq(sm_reloaded.resolution, Vector2i(1280, 720))
+
+	# Unsupported values fall back to Full HD
+	sm.set_resolution(Vector2i(3840, 2160))
+	assert_eq(sm.resolution, full_hd)
+
+	# Settings files saved before this option existed keep their other values
+	var cfg := ConfigFile.new()
+	cfg.set_value(sm_script.SECTION, "config_version", sm_script.CONFIG_VERSION)
+	cfg.set_value(sm_script.SECTION, "turn_speed", 0.2)
+	cfg.save(sm_script.SETTINGS_PATH)
+	sm.load_settings()
+	assert_eq(sm.resolution, full_hd)
+	assert_eq(sm.turn_speed, 0.2)
+
+	# The menu offers every resolution and its buttons change the setting
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree and tree.root.has_node("SettingsManager"):
+		var sm_global: Node = tree.root.get_node("SettingsManager")
+		var menu: Control = track((load("res://scenes/settings_menu.tscn") as PackedScene).instantiate())
+		tree.root.add_child(menu)
+		assert_eq(menu.resolution_row.get_child_count(), sm_script.RESOLUTIONS.size())
+		(menu.resolution_row.get_child(0) as Button).pressed.emit()
+		assert_eq(sm_global.resolution, sm_script.RESOLUTIONS[0])
+		sm_global.reset_defaults()
+
+	sm.reset_defaults()
+
+
+func test_boss_avatar_panel_hp_follows_score() -> void:
+	if Engine.is_editor_hint():
+		skip("UI scripts are not @tool, run this suite from a running scene")
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	var panel: Control = track((load("res://scenes/boss_avatar_panel.tscn") as PackedScene).instantiate())
+	tree.root.add_child(panel)
+	var rm := RunManager.new()
+
+	# Regular levels have no boss on screen
+	panel.update_from_run(rm, 0, 150)
+	assert_false(panel.visible)
+
+	# Stage boss: name, modifier and full HP equal to the level target
+	rm.current_stage = 2
+	rm.current_level_in_stage = RunManager.LEVELS_PER_STAGE
+	rm.set_stage_modifier_for_test(2, RunManager.MOD_MONOCHROME)
+	panel.update_from_run(rm, 0, 1000)
+	assert_true(panel.visible)
+	assert_eq(panel.name_label.text, "Жёлтая грань")
+	assert_contains(panel.modifier_label.text, "Монохром")
+	assert_eq(panel.hp_label.text, "HP: 1000 / 1000")
+	assert_false(panel.phase_marks.visible)
+
+	# Scoring drains the bar smoothly instead of jumping
+	panel.set_score(400, 1000)
+	assert_eq(panel.hp_bar.value, 1000.0)
+	panel._hp_tween.custom_step(10.0)
+	assert_eq(panel.hp_bar.value, 600.0)
+	assert_eq(panel.hp_label.text, "HP: 600 / 1000")
+
+	# Overkill never goes below zero
+	panel.set_score(1700, 1000)
+	panel._hp_tween.custom_step(10.0)
+	assert_eq(panel.hp_label.text, "HP: 0 / 1000")
+
+	# The next boss starts at full HP straight away
+	panel.update_from_run(rm, 0, 2000)
+	assert_eq(panel.hp_label.text, "HP: 2000 / 2000")
+
+
+func test_boss_mood_follows_hp_and_moves() -> void:
+	if Engine.is_editor_hint():
+		skip("UI scripts are not @tool, run this suite from a running scene")
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	var panel: Control = track((load("res://scenes/boss_avatar_panel.tscn") as PackedScene).instantiate())
+	tree.root.add_child(panel)
+	var rm := RunManager.new()
+	rm.current_level_in_stage = RunManager.LEVELS_PER_STAGE
+	for stage in range(1, RunManager.MAX_MAIN_STAGE):
+		rm.current_stage = stage
+		var target := 900 + stage
+		panel.update_from_run(rm, 0, target)
+		assert_eq(panel._actor.mood, BossActor.Mood.CALM)
+
+		# Less than a third of the bar is lost, then exactly a third
+		panel.set_score(299, target)
+		assert_eq(panel._actor.mood, BossActor.Mood.CALM)
+		panel.set_score(ceili(target / 3.0), target)
+		assert_eq(panel._actor.mood, BossActor.Mood.ANGRY)
+
+		# Out of moves: the boss laughs, a new attempt calms it down
+		panel.gloat()
+		assert_eq(panel._actor.mood, BossActor.Mood.LAUGHING)
+		panel.update_from_run(rm, 0, target)
+		assert_eq(panel._actor.mood, BossActor.Mood.CALM)
+
+		# Less than a third is left
+		panel.set_score(ceili(target * 2 / 3.0) + 1, target)
+		assert_eq(panel._actor.mood, BossActor.Mood.SAD)
+
+		# A beaten boss does not laugh
+		panel.set_score(target, target)
+		panel.gloat()
+		assert_true(panel._actor.is_defeated)
+		assert_eq(panel._actor.mood, BossActor.Mood.CALM)
+
+
+func test_boss_avatar_panel_final_boss_phases() -> void:
+	if Engine.is_editor_hint():
+		skip("UI scripts are not @tool, run this suite from a running scene")
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	var panel: Control = track((load("res://scenes/boss_avatar_panel.tscn") as PackedScene).instantiate())
+	tree.root.add_child(panel)
+	var rm := RunManager.new()
+	rm.current_stage = RunManager.MAX_MAIN_STAGE
+	rm.current_level_in_stage = RunManager.LEVELS_PER_STAGE
+
+	panel.update_from_run(rm, 0, 1000)
+	assert_eq(panel.name_label.text, "Великий Скрамбл — Фаза 1/3")
+	assert_contains(panel.modifier_label.text, "Заклинивание")
+	assert_true(panel.phase_marks.visible)
+	assert_eq(panel.phase_marks.get_child_count(), 2)
+
+	# Each mark sits exactly where the HP edge is when that phase starts
+	for i in range(2):
+		var mark := panel.phase_marks.get_child(i) as Control
+		var hp_ratio := mark.anchor_left
+		assert_eq(rm.compute_final_boss_phase(roundi((1.0 - hp_ratio) * 1000.0) - 1, 1000), i + 1)
+		assert_eq(rm.compute_final_boss_phase(roundi((1.0 - hp_ratio) * 1000.0), 1000), i + 2)
+
+	rm.update_final_boss_phase(700, 1000)
+	panel.update_from_run(rm, 700, 1000)
+	assert_eq(panel.name_label.text, "Великий Скрамбл — Фаза 3/3")
+	assert_contains(panel.modifier_label.text, "Слепая зона")
+
+
+func test_paper_fold_collapses_to_title_and_back() -> void:
+	if Engine.is_editor_hint():
+		skip("UI scripts are not @tool, run this suite from a running scene")
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	var panel: PanelContainer = track(PanelContainer.new())
+	panel.custom_minimum_size = Vector2(250, 0)
+	var list := VBoxContainer.new()
+	var title := Label.new()
+	title.text = "КОМБИНАЦИИ"
+	var body := Label.new()
+	body.text = "1\n2\n3\n4\n5"
+	var pad := MarginContainer.new()
+	pad.add_theme_constant_override("margin_left", 12)
+	panel.add_child(pad)
+	pad.add_child(list)
+	list.add_child(title)
+	list.add_child(body)
+	tree.root.add_child(panel)
+	var skin := CrumpledPaper.new()
+	var fold: Node = load("res://scripts/ui/paper_fold.gd").new(panel, title, -2.0, skin)
+	panel.add_child(fold)
+	panel.reset_size()
+	var open_size := panel.size
+	assert_false(fold.button.is_folded)
+	assert_eq(fold.button.tooltip_text, "Свернуть")
+
+	fold.button.pressed.emit()
+	fold._tween.custom_step(10.0)
+	assert_true(fold.is_folded and skin.is_folded)
+	assert_false(body.visible)
+	assert_true(fold.button.is_folded and fold.button.is_visible_in_tree(), "The tab must keep its button")
+	assert_eq(fold.button.tooltip_text, "Развернуть")
+	assert_true(panel.size.x < open_size.x and panel.size.y < open_size.y, "Folded card must free space")
+
+	# An impatient double click on the tab must not add its margins twice
+	fold.toggle()
+	fold.toggle()
+	fold._tween.custom_step(10.0)
+	assert_true(fold.is_folded)
+
+	fold.toggle()
+	fold._tween.custom_step(10.0)
+	assert_false(fold.is_folded)
+	assert_true(body.visible)
+	assert_eq(panel.size, open_size)
+	assert_false(skin.is_folded)
+	assert_eq(skin.squeeze, 0.0)
+	assert_eq(pad.get_theme_constant("margin_left"), 12)
+	assert_eq(panel.scale, Vector2.ONE)
+	assert_eq(panel.rotation, 0.0)
+	assert_eq(panel.modulate.a, 1.0)
+
+
+func test_wanted_posters_make_room_for_a_boss() -> void:
+	var posters: WantedPosters = track(WantedPosters.new())
+	for texture in posters._textures:
+		assert_true(texture != null)
+	assert_eq(posters._textures.size(), RunManager.BOSSES.size())
+	posters.show_stage(2, false)
+	posters.make_room_for(20)
+	var full := posters.custom_minimum_size.y
+	posters.show_stage(2, true)
+	posters.make_room_for(4)
+	assert_true(posters.custom_minimum_size.y > 0.0 and posters.custom_minimum_size.y < full)
+	posters.make_room_for(20)
+	assert_eq(posters.custom_minimum_size.y, 0.0)
+	posters.show_stage(2, true)
+	assert_eq(posters.custom_minimum_size.y, 0.0, "A refresh must keep the room for a long note")
+
+
 func test_run_manager_progression_and_endless() -> void:
 	var rm := RunManager.new()
 	assert_eq(rm.current_stage, 1)
@@ -525,7 +751,7 @@ func test_run_manager_progression_and_endless() -> void:
 	assert_eq(rm.get_boss_info()["name"], "Жёлтая грань")
 
 	# Verify all 7 bosses metadata & Stage 7 reveal on boss fight
-	var expected_colors := ["#F5F5F5", "#FFD600", "#00E676", "#2979FF", "#FF1744", "#FF9100", "#7C4DFF"]
+	var expected_colors := ["#F5F5F5", "#FFD600", "#00E676", "#2979FF", "#FF9100", "#FF1744", "#7C4DFF"]
 	for s in range(1, 8):
 		var b := rm.get_boss_info(s)
 		assert_eq(b["color"], Color(expected_colors[s - 1]))
@@ -1537,6 +1763,26 @@ func test_workshop_plate_corner_and_scraper() -> void:
 	var fail_blank := rm.use_scraper_tool(0, blank_cube, CubeLogic.Face.F, 0)
 	assert_false(bool(fail_blank["applied"]))
 	assert_eq(rm.tool_slots.size(), 1) # Scraper preserved!
+
+
+func test_every_item_has_an_icon_and_an_effect() -> void:
+	var tinted: Array[String] = ["pigment", "polish", RunManager.WORKSHOP_PLATE, RunManager.WORKSHOP_CORNER]
+	var ids: Array[String] = tinted + ([RunManager.WORKSHOP_SCRAPER, RunManager.WORKSHOP_TWEEZERS] as Array[String])
+	for sid in StickerManager.get_shop_offer_ids():
+		ids.append(String(sid))
+	for id in ids:
+		assert_true(ItemIcons.texture(id) != null, "No icon for '%s'" % id)
+		assert_eq(ItemIcons.texture(id + "_tint") != null, id in tinted)
+		assert_true(ItemEffects.of(id)["facts"].size() > 0, "No effect for '%s'" % id)
+
+	# The shelves of the kiosk show the item that is on offer
+	var shop := ShopPanel.new()
+	shop._build_ui()
+	for slot: Dictionary in shop._shelf_slots.values():
+		for key: String in slot["icons"]:
+			if key != "sticker":
+				assert_eq(slot["icons"][key].id, key)
+	shop.free()
 
 
 func test_shop_four_categories_and_fixed_layout() -> void:

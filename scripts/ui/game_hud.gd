@@ -56,6 +56,8 @@ enum OverlayMode {
 @onready var settings_button: Button = $Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/SettingsButton
 @onready var combo_banner: Label = $Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/FormulaCard/VBox/ComboBanner
 @onready var combo_log_label: RichTextLabel = $Root/ComboLogPanel/Pad/VBox/ComboLogLabel
+@onready var combo_log_panel: PanelContainer = $Root/ComboLogPanel
+@onready var boss_avatar_panel: BossAvatarPanel = $Root/BossAvatarPanel
 @onready var settings_menu: SettingsMenu = $Root/SettingsMenu
 @onready var shop_panel: ShopPanel = $Root/ShopPanel
 @onready var result_overlay: PanelContainer = $Root/ResultOverlay
@@ -86,6 +88,14 @@ var _case_sell_bar: HBoxContainer
 var _case_sell_button: Button
 var _selected_case_idx: int = -1
 var _composition_panel: PanelContainer
+var _legend_fold: PaperFold
+var _composition_fold: PaperFold
+var _log_fold: PaperFold
+var _posters: WantedPosters
+var _stage_path: HudDetails.StagePath
+var _target_bar: HudDetails.TargetBar
+var _move_stones: HudDetails.MoveStones
+var _left_column_tween: Tween
 var _comp_tiles: Dictionary = {}
 var _comp_detail_label: Label
 var _hovered_comp_color: int = -1
@@ -112,6 +122,7 @@ var _score_roll_tween: Tween = null
 var _score_glow_tween: Tween = null
 var _score_glow_style: StyleBoxFlat = null
 var _score_threshold_reached: bool = false
+var _heartbeat_tween: Tween = null
 var _punch_tweens: Dictionary = {}
 
 var _receipt_panel: PanelContainer
@@ -214,6 +225,9 @@ func _ready() -> void:
 
 	get_viewport().size_changed.connect(_update_mat_pads_layout)
 	_update_mat_pads_layout()
+	# Cards shrink back after a long text.
+	combo_log_label.minimum_size_changed.connect(combo_log_panel.reset_size, CONNECT_DEFERRED)
+	_comp_detail_label.minimum_size_changed.connect(_composition_panel.reset_size, CONNECT_DEFERRED)
 
 	result_overlay.visible = false
 	_boss_banner.visible = false
@@ -223,56 +237,69 @@ func _ready() -> void:
 
 func _build_dynamic_run_ui() -> void:
 	# Compact top row layout adjustments so stage, target, score, formula, moves, and coins fit cleanly.
-	top_row.add_theme_constant_override("separation", 8)
-	round_card.custom_minimum_size = Vector2(204, 0)
+	top_row.add_theme_constant_override("separation", 7)
+	round_card.custom_minimum_size = Vector2(211, 0)
 	round_card.mouse_filter = Control.MOUSE_FILTER_STOP
 	round_card.mouse_default_cursor_shape = Control.CURSOR_HELP
 	round_card.mouse_entered.connect(_on_round_card_hovered)
 	round_card.mouse_exited.connect(_on_round_card_unhovered)
-	target_card.custom_minimum_size = Vector2(118, 0)
+	target_card.custom_minimum_size = Vector2(110, 0)
 	score_card.custom_minimum_size = Vector2(126, 0)
-	moves_card.custom_minimum_size = Vector2(98, 0)
+	moves_card.custom_minimum_size = Vector2(92, 0)
 	reset_button.custom_minimum_size = Vector2(142, 0)
 	reset_button.text = "Новый забег"
 	settings_button.custom_minimum_size = Vector2(46, 0)
 	target_caption.text = "ЦЕЛЬ УРОВНЯ"
-	round_label.add_theme_font_size_override("font_size", 17)
+	_add_top_bar_details()
+	round_label.add_theme_font_size_override("font_size", VintageTheme.SIZE_BODY)
 	combo_banner.clip_text = true
 	combo_banner.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	combo_banner.custom_minimum_size = Vector2(200, 18)
+	round_label.clip_text = true
+	($Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/FormulaCard/VBox as VBoxContainer).add_theme_constant_override("separation", 1)
 
-	var semi_font := VintageTheme.get_semibold_font()
-	var bold_font := VintageTheme.get_bold_font()
+	var semi_font := VintageTheme.PIXEL
+	var bold_font := VintageTheme.PIXEL_BOLD
 
 	var legend_panel: PanelContainer = $Root/LegendPanel
 	legend_panel.offset_left = 14.0
 	legend_panel.offset_top = 108.0
-	legend_panel.offset_right = 264.0
-	legend_panel.custom_minimum_size = Vector2(250, 0)
+	legend_panel.offset_right = 286.0
+	legend_panel.custom_minimum_size = Vector2(272, 0)
 	var legend_pad: MarginContainer = $Root/LegendPanel/Pad
 	legend_pad.add_theme_constant_override("margin_left", 10)
 	legend_pad.add_theme_constant_override("margin_right", 10)
-	legend_pad.add_theme_constant_override("margin_top", 7)
-	legend_pad.add_theme_constant_override("margin_bottom", 7)
+	legend_pad.add_theme_constant_override("margin_top", 11)
+	legend_pad.add_theme_constant_override("margin_bottom", 11)
 	var legend_list: VBoxContainer = $Root/LegendPanel/Pad/List
 	legend_list.add_theme_constant_override("separation", 3)
 
 	var legend_title := legend_list.get_node_or_null("Title") as Label
 	if legend_title != null:
 		legend_title.add_theme_font_override("font", bold_font)
-		legend_title.add_theme_font_size_override("font_size", 15)
+		legend_title.add_theme_font_size_override("font_size", VintageTheme.SIZE_BODY)
 		legend_title.add_theme_color_override("font_color", VintageTheme.INK_GOLD)
 
-	var num_font := VintageTheme.get_cartoon_number_font()
+	var num_font := VintageTheme.PIXEL_BOLD
 	var legend_bbcode: Dictionary = {
-		"FullRule": "• Полная (9): %s × %s" % [_fmt_chip_bb("150"), _fmt_mult_bb("8")],
-		"RingRule": "• Кольцо (8): %s × %s" % [_fmt_chip_bb("90"), _fmt_mult_bb("5")],
-		"CrossRule": "• Двойной ряд (6): %s × %s" % [_fmt_chip_bb("50"), _fmt_mult_bb("3")],
-		"CrossPlusRule": "• Крест (+): %s × %s" % [_fmt_chip_bb("40"), _fmt_mult_bb("2.5")],
-		"LineRule": "• Линия (3): %s × %s" % [_fmt_chip_bb("20"), _fmt_mult_bb("2")],
-		"DiagRule": "• Диагональ (3): %s × %s" % [_fmt_chip_bb("15"), _fmt_mult_bb("2")],
-		"ExtraRule": "• Доп. цвет: %s и %s" % [_fmt_chip_bb("+5"), _fmt_mult_bb("+0.1/0.2/0.3×")],
-		"PairRule": "• Пара (2): %s × %s" % [_fmt_chip_bb("5"), _fmt_mult_bb("1")],
+		"FullRule": "Полная (9): %s × %s" % [_fmt_chip_bb("150"), _fmt_mult_bb("8")],
+		"RingRule": "Кольцо (8): %s × %s" % [_fmt_chip_bb("90"), _fmt_mult_bb("5")],
+		"CrossRule": "Двойной ряд (6): %s × %s" % [_fmt_chip_bb("50"), _fmt_mult_bb("3")],
+		"CrossPlusRule": "Крест (+): %s × %s" % [_fmt_chip_bb("40"), _fmt_mult_bb("2.5")],
+		"LineRule": "Линия (3): %s × %s" % [_fmt_chip_bb("20"), _fmt_mult_bb("2")],
+		"DiagRule": "Диагональ (3): %s × %s" % [_fmt_chip_bb("15"), _fmt_mult_bb("2")],
+		"ExtraRule": "Доп. цвет: %s, %s" % [_fmt_chip_bb("+5"), _fmt_mult_bb("+0.1/0.2/0.3×")],
+		"PairRule": "Пара (2): %s × %s" % [_fmt_chip_bb("5"), _fmt_mult_bb("1")],
+	}
+	var legend_icons: Dictionary = {
+		"FullRule": "full_face",
+		"RingRule": "ring",
+		"CrossRule": "double_row",
+		"CrossPlusRule": "cross",
+		"LineRule": "line",
+		"DiagRule": "diagonal",
+		"ExtraRule": "extra",
+		"PairRule": "pair",
 	}
 	var rule_order: Array[String] = [
 		"FullRule",
@@ -297,14 +324,18 @@ func _build_dynamic_run_ui() -> void:
 			r_lbl.fit_content = true
 			r_lbl.scroll_active = false
 			r_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
-			r_lbl.custom_minimum_size = Vector2(228, 20)
+			r_lbl.custom_minimum_size = Vector2(242, 20)
 			r_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			r_lbl.add_theme_font_override("normal_font", semi_font)
 			r_lbl.add_theme_font_override("bold_font", num_font)
-			r_lbl.add_theme_font_size_override("normal_font_size", 14)
-			r_lbl.add_theme_font_size_override("bold_font_size", 14)
+			r_lbl.add_theme_font_size_override("normal_font_size", VintageTheme.SIZE_BODY)
+			r_lbl.add_theme_font_size_override("bold_font_size", VintageTheme.SIZE_BODY)
 			r_lbl.add_theme_color_override("default_color", VintageTheme.INK_DEEP)
-			r_lbl.text = String(legend_bbcode.get(r_name, ""))
+			if r_name == "ExtraRule": # the longest line needs the small cut
+				r_lbl.add_theme_font_override("bold_font", VintageTheme.PIXEL_BOLD)
+				r_lbl.add_theme_font_size_override("bold_font_size", VintageTheme.SIZE_SMALL)
+			r_lbl.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			_add_icon_line(r_lbl, ComboIcons.for_type(legend_icons[r_name]), ComboIcons.SIZE_BODY, legend_bbcode[r_name])
 			node.queue_free()
 			legend_list.remove_child(node)
 			legend_list.add_child(r_lbl)
@@ -314,36 +345,42 @@ func _build_dynamic_run_ui() -> void:
 			var hint_lbl := node as Label
 			legend_list.move_child(hint_lbl, next_idx)
 			next_idx += 1
-			hint_lbl.custom_minimum_size = Vector2(228, 0)
-			hint_lbl.add_theme_font_override("font", semi_font)
-			hint_lbl.add_theme_font_size_override("font_size", 12)
+			hint_lbl.custom_minimum_size = Vector2(242, 0)
+			hint_lbl.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
+			hint_lbl.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
 			hint_lbl.add_theme_color_override("font_color", VintageTheme.INK_MUTED)
 	legend_panel.reset_size()
 
 	var log_panel: PanelContainer = $Root/ComboLogPanel
 	log_panel.offset_left = -266.0
 	log_panel.offset_top = 108.0
-	log_panel.offset_right = -14.0
-	log_panel.custom_minimum_size = Vector2(252, 0)
+	log_panel.offset_right = -10.0
+	log_panel.custom_minimum_size = Vector2(256, 0)
+	log_panel.z_index = 3 # stays readable when a boss reaches up behind it
 	var log_pad := log_panel.get_node_or_null("Pad") as MarginContainer
 	if log_pad != null:
-		log_pad.add_theme_constant_override("margin_left", 10)
-		log_pad.add_theme_constant_override("margin_right", 10)
-		log_pad.add_theme_constant_override("margin_top", 7)
+		log_pad.add_theme_constant_override("margin_left", 11)
+		log_pad.add_theme_constant_override("margin_right", 11)
+		log_pad.add_theme_constant_override("margin_top", 15)
 		log_pad.add_theme_constant_override("margin_bottom", 8)
 	var log_vbox := log_panel.get_node_or_null("Pad/VBox") as VBoxContainer
 	if log_vbox != null:
-		log_vbox.add_theme_constant_override("separation", 5)
+		log_vbox.add_theme_constant_override("separation", 12)
 	var log_title := log_panel.get_node_or_null("Pad/VBox/Title") as Label
 	if log_title != null:
 		log_title.add_theme_font_override("font", bold_font)
-		log_title.add_theme_font_size_override("font_size", 15)
-	combo_log_label.custom_minimum_size = Vector2(232, 86)
-	combo_log_label.add_theme_font_override("normal_font", semi_font)
-	combo_log_label.add_theme_font_override("bold_font", num_font)
-	combo_log_label.add_theme_font_size_override("normal_font_size", 14)
-	combo_log_label.add_theme_font_size_override("bold_font_size", 14)
+		log_title.add_theme_font_size_override("font_size", VintageTheme.SIZE_BODY)
+		log_title.add_theme_color_override("font_color", Color("#FFE9B8"))
+		log_title.add_theme_color_override("font_shadow_color", Color("#2A180C"))
+		log_title.add_theme_constant_override("shadow_offset_y", 2)
+	combo_log_label.custom_minimum_size = Vector2(228, 66)
+	combo_log_label.add_theme_font_override("normal_font", VintageTheme.PIXEL_BOLD)
+	combo_log_label.add_theme_font_override("bold_font", VintageTheme.PIXEL_BOLD)
+	combo_log_label.add_theme_font_size_override("normal_font_size", VintageTheme.SIZE_SMALL)
+	combo_log_label.add_theme_font_size_override("bold_font_size", VintageTheme.SIZE_SMALL)
+	combo_log_label.add_theme_constant_override("line_separation", 1)
 	combo_log_label.add_theme_color_override("default_color", VintageTheme.INK_DEEP)
+	combo_log_label.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	log_panel.reset_size()
 
 	# Insert CoinsCard before ResetButton.
@@ -358,7 +395,8 @@ func _build_dynamic_run_ui() -> void:
 	var coins_cap := Label.new()
 	coins_cap.text = "МОНЕТЫ"
 	coins_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	coins_cap.add_theme_font_size_override("font_size", 11)
+	coins_cap.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
+	coins_cap.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
 	coins_cap.add_theme_color_override("font_color", VintageTheme.INK_MUTED)
 	coins_vbox.add_child(coins_cap)
 
@@ -374,7 +412,8 @@ func _build_dynamic_run_ui() -> void:
 	_coins_label = Label.new()
 	_coins_label.text = "0"
 	_coins_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_coins_label.add_theme_font_size_override("font_size", 21)
+	_coins_label.add_theme_font_size_override("font_size", VintageTheme.SIZE_TITLE)
+	_coins_label.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
 	_coins_label.add_theme_color_override("font_color", VintageTheme.INK_GOLD)
 	coins_row.add_child(_coins_label)
 
@@ -396,10 +435,10 @@ func _build_dynamic_run_ui() -> void:
 	$Root.add_child(_boss_banner)
 
 	var banner_pad := MarginContainer.new()
-	banner_pad.add_theme_constant_override("margin_left", 12)
-	banner_pad.add_theme_constant_override("margin_right", 12)
-	banner_pad.add_theme_constant_override("margin_top", 6)
-	banner_pad.add_theme_constant_override("margin_bottom", 6)
+	banner_pad.add_theme_constant_override("margin_left", 14)
+	banner_pad.add_theme_constant_override("margin_right", 14)
+	banner_pad.add_theme_constant_override("margin_top", 4)
+	banner_pad.add_theme_constant_override("margin_bottom", 4)
 	_boss_banner.add_child(banner_pad)
 
 	var banner_hbox := HBoxContainer.new()
@@ -411,13 +450,16 @@ func _build_dynamic_run_ui() -> void:
 	_boss_swatch.custom_minimum_size = Vector2(14, 14)
 	_boss_swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	banner_hbox.add_child(_boss_swatch)
+	VintageTheme.outline_swatch(_boss_swatch)
 
 	_boss_banner_label = Label.new()
-	_boss_banner_label.custom_minimum_size = Vector2(460, 0)
+	_boss_banner_label.custom_minimum_size = Vector2(518, 0)
+	_boss_banner_label.add_theme_constant_override("line_spacing", 2)
 	_boss_banner_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_boss_banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_boss_banner_label.text = "БОСС: Белая грань"
-	_boss_banner_label.add_theme_font_size_override("font_size", 12)
+	_boss_banner_label.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
+	_boss_banner_label.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
 	_boss_banner_label.add_theme_color_override("font_color", Color("#F5F6FA"))
 	banner_hbox.add_child(_boss_banner_label)
 
@@ -451,7 +493,7 @@ func _build_dynamic_run_ui() -> void:
 	_secondary_action_button.name = "SecondaryActionButton"
 	_secondary_action_button.custom_minimum_size = Vector2(210, 44)
 	_secondary_action_button.focus_mode = Control.FOCUS_NONE
-	_secondary_action_button.add_theme_font_size_override("font_size", 15)
+	_secondary_action_button.add_theme_font_size_override("font_size", VintageTheme.SIZE_BODY)
 	_secondary_action_button.text = "Начать новый забег"
 	_secondary_action_button.visible = false
 	button_row.add_child(_secondary_action_button)
@@ -504,7 +546,8 @@ func _build_dynamic_run_ui() -> void:
 
 	var case_title := Label.new()
 	case_title.text = "КЕЙС"
-	case_title.add_theme_font_size_override("font_size", 11)
+	case_title.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
+	case_title.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
 	case_title.add_theme_color_override("font_color", VintageTheme.INK_TEXT)
 	case_row.add_child(case_title)
 
@@ -546,7 +589,8 @@ func _build_dynamic_run_ui() -> void:
 
 	var tools_title := Label.new()
 	tools_title.text = "ИНСТРУМЕНТЫ"
-	tools_title.add_theme_font_size_override("font_size", 11)
+	tools_title.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
+	tools_title.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
 	tools_title.add_theme_color_override("font_color", VintageTheme.INK_GOLD)
 	tools_row.add_child(tools_title)
 
@@ -583,9 +627,11 @@ func _build_dynamic_run_ui() -> void:
 
 	_case_sell_button = Button.new()
 	_case_sell_button.name = "DirectSellCaseButton"
+	_case_sell_button.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_case_sell_button.add_theme_constant_override("icon_max_width", 28)
 	_case_sell_button.custom_minimum_size = Vector2(240, 34)
 	_case_sell_button.focus_mode = Control.FOCUS_NONE
-	_case_sell_button.add_theme_font_size_override("font_size", 13)
+	_case_sell_button.add_theme_font_size_override("font_size", VintageTheme.SIZE_BODY)
 	VintageTheme.style_gold_button(_case_sell_button, 10)
 	_case_sell_button.pressed.connect(func() -> void:
 		if _selected_case_idx >= 0:
@@ -603,16 +649,16 @@ func _build_dynamic_run_ui() -> void:
 	var comp_top := legend_panel.offset_top + maxf(230.0, legend_panel.size.y) + 10.0
 	_composition_panel.offset_left = 14.0
 	_composition_panel.offset_top = comp_top
-	_composition_panel.offset_right = 264.0
+	_composition_panel.offset_right = 286.0
 	_composition_panel.offset_bottom = comp_top + 184.0
-	_composition_panel.custom_minimum_size = Vector2(250, 0)
+	_composition_panel.custom_minimum_size = Vector2(272, 0)
 	$Root.add_child(_composition_panel)
 
 	var comp_pad := MarginContainer.new()
-	comp_pad.add_theme_constant_override("margin_left", 10)
-	comp_pad.add_theme_constant_override("margin_right", 10)
-	comp_pad.add_theme_constant_override("margin_top", 7)
-	comp_pad.add_theme_constant_override("margin_bottom", 7)
+	comp_pad.add_theme_constant_override("margin_left", 12)
+	comp_pad.add_theme_constant_override("margin_right", 12)
+	comp_pad.add_theme_constant_override("margin_top", 11)
+	comp_pad.add_theme_constant_override("margin_bottom", 11)
 	_composition_panel.add_child(comp_pad)
 
 	var comp_vbox := VBoxContainer.new()
@@ -622,7 +668,7 @@ func _build_dynamic_run_ui() -> void:
 	var comp_title := Label.new()
 	comp_title.text = "СОСТАВ КУБА"
 	comp_title.add_theme_font_override("font", bold_font)
-	comp_title.add_theme_font_size_override("font_size", 14)
+	comp_title.add_theme_font_size_override("font_size", VintageTheme.SIZE_BODY)
 	comp_title.add_theme_color_override("font_color", VintageTheme.INK_GOLD)
 	comp_vbox.add_child(comp_title)
 
@@ -636,7 +682,7 @@ func _build_dynamic_run_ui() -> void:
 	for cid in RunManager.COLOR_ORDER:
 		var tile := PanelContainer.new()
 		tile.name = "ColorTile_%d" % cid
-		tile.custom_minimum_size = Vector2(73, 52)
+		tile.custom_minimum_size = Vector2(77, 52)
 		tile.mouse_filter = Control.MOUSE_FILTER_STOP
 		tile.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		comp_grid.add_child(tile)
@@ -671,23 +717,23 @@ func _build_dynamic_run_ui() -> void:
 		count_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		count_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		count_lbl.add_theme_font_override("font", bold_font)
-		count_lbl.add_theme_font_size_override("font_size", 14)
+		count_lbl.add_theme_font_size_override("font_size", VintageTheme.SIZE_BODY)
 		count_lbl.add_theme_color_override("font_color", VintageTheme.INK_DEEP)
 		top_line.add_child(count_lbl)
 
 		var color_lbl := Label.new()
 		color_lbl.text = "Цв. 1"
 		color_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		color_lbl.add_theme_font_override("font", semi_font)
-		color_lbl.add_theme_font_size_override("font_size", 12)
+		color_lbl.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
+		color_lbl.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
 		color_lbl.add_theme_color_override("font_color", VintageTheme.INK_MUTED)
 		t_vbox.add_child(color_lbl)
 
 		var face_lbl := Label.new()
 		face_lbl.text = "Стор. 1"
 		face_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		face_lbl.add_theme_font_override("font", semi_font)
-		face_lbl.add_theme_font_size_override("font_size", 12)
+		face_lbl.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
+		face_lbl.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
 		face_lbl.add_theme_color_override("font_color", VintageTheme.INK_MUTED)
 		t_vbox.add_child(face_lbl)
 
@@ -710,14 +756,26 @@ func _build_dynamic_run_ui() -> void:
 
 	_comp_detail_label = Label.new()
 	_comp_detail_label.name = "CompositionDetailLabel"
-	_comp_detail_label.custom_minimum_size = Vector2(228, 28)
+	_comp_detail_label.custom_minimum_size = Vector2(242, 28)
 	_comp_detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_comp_detail_label.text = "Наведите на цвет для деталей"
-	_comp_detail_label.add_theme_font_override("font", semi_font)
-	_comp_detail_label.add_theme_font_size_override("font_size", 12)
+	_comp_detail_label.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
+	_comp_detail_label.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
 	_comp_detail_label.add_theme_color_override("font_color", VintageTheme.INK_MUTED)
 	comp_vbox.add_child(_comp_detail_label)
 	call_deferred("_sync_left_column_positions")
+
+	# The paper cards can be crumpled into a title tab. The state lives here, so it survives level changes.
+	_legend_fold = PaperFold.new(legend_panel, legend_title, -2.0, CrumpledPaper.new(1.0))
+	legend_panel.add_child(_legend_fold)
+	_legend_fold.layout_changed.connect(_slide_composition_below_legend)
+	_composition_fold = PaperFold.new(_composition_panel, comp_title, 2.0, CrumpledPaper.new(2.0))
+	_composition_panel.add_child(_composition_fold)
+	var board_title := $Root/ComboLogPanel/Pad/VBox/Title as Label
+	_posters = WantedPosters.new()
+	combo_log_label.get_parent().add_child(_posters)
+	_log_fold = PaperFold.new(combo_log_panel, board_title, 1.5, QuestBoard.new(board_title, combo_log_label))
+	combo_log_panel.add_child(_log_fold)
 
 	# HUD-level unpixelated floating popups & passive cube cell hover tooltip.
 	_popups_layer = Control.new()
@@ -745,7 +803,8 @@ func _build_dynamic_run_ui() -> void:
 
 	_cell_tooltip_label = Label.new()
 	_cell_tooltip_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_cell_tooltip_label.add_theme_font_size_override("font_size", 12)
+	_cell_tooltip_label.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
+	_cell_tooltip_label.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
 	_cell_tooltip_label.add_theme_color_override("font_color", Color("#F5E7C8"))
 	tt_pad.add_child(_cell_tooltip_label)
 
@@ -775,7 +834,8 @@ func _build_dynamic_run_ui() -> void:
 
 	_workshop_banner_label = Label.new()
 	_workshop_banner_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_workshop_banner_label.add_theme_font_size_override("font_size", 12)
+	_workshop_banner_label.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
+	_workshop_banner_label.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
 	_workshop_banner_label.add_theme_color_override("font_color", Color("#F5E7C8"))
 	wb_row.add_child(_workshop_banner_label)
 
@@ -784,7 +844,8 @@ func _build_dynamic_run_ui() -> void:
 	wb_cancel.text = "← В магазин (Esc)"
 	wb_cancel.focus_mode = Control.FOCUS_NONE
 	wb_cancel.custom_minimum_size = Vector2(142, 28)
-	wb_cancel.add_theme_font_size_override("font_size", 11)
+	wb_cancel.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
+	wb_cancel.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
 	_style_button(wb_cancel, VintageTheme.TERRACOTTA, VintageTheme.TERRACOTTA_LIGHT, VintageTheme.INK)
 	wb_cancel.pressed.connect(func() -> void:
 		workshop_cancel_requested.emit()
@@ -823,16 +884,18 @@ func _build_dynamic_run_ui() -> void:
 	_boss_preview_swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_boss_preview_swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bp_top.add_child(_boss_preview_swatch)
+	VintageTheme.outline_swatch(_boss_preview_swatch)
 
 	_boss_preview_header_lbl = Label.new()
 	_boss_preview_header_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_boss_preview_header_lbl.add_theme_font_size_override("font_size", 12)
+	_boss_preview_header_lbl.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
+	_boss_preview_header_lbl.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
 	_boss_preview_header_lbl.add_theme_color_override("font_color", Color("#C8B491"))
 	bp_top.add_child(_boss_preview_header_lbl)
 
 	_boss_preview_mod_lbl = Label.new()
 	_boss_preview_mod_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_boss_preview_mod_lbl.add_theme_font_size_override("font_size", 14)
+	_boss_preview_mod_lbl.add_theme_font_size_override("font_size", VintageTheme.SIZE_BODY)
 	_boss_preview_mod_lbl.add_theme_color_override("font_color", VintageTheme.BRASS_LIGHT)
 	bp_vbox.add_child(_boss_preview_mod_lbl)
 
@@ -840,7 +903,8 @@ func _build_dynamic_run_ui() -> void:
 	_boss_preview_desc_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_boss_preview_desc_lbl.custom_minimum_size = Vector2(336, 0)
 	_boss_preview_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_boss_preview_desc_lbl.add_theme_font_size_override("font_size", 12)
+	_boss_preview_desc_lbl.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
+	_boss_preview_desc_lbl.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
 	_boss_preview_desc_lbl.add_theme_color_override("font_color", Color("#F5E7C8"))
 	bp_vbox.add_child(_boss_preview_desc_lbl)
 
@@ -889,8 +953,6 @@ func _apply_balatro_styles() -> void:
 	var top_bar_panel := $Root/TopMargin/TopBarPanel as PanelContainer
 	var formula_card := $Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/FormulaCard as PanelContainer
 	var times_lbl := $Root/TopMargin/TopBarPanel/TopBarPadding/TopRow/FormulaCard/VBox/PillRow/TimesLabel as Label
-	var legend_panel := $Root/LegendPanel as PanelContainer
-	var log_panel := $Root/ComboLogPanel as PanelContainer
 
 	top_bar_panel.add_theme_stylebox_override("panel", panel_vintage)
 	round_card.add_theme_stylebox_override("panel", _card_dark_style)
@@ -901,30 +963,28 @@ func _apply_balatro_styles() -> void:
 	_coins_card.add_theme_stylebox_override("panel", _card_dark_style)
 	chips_pill.add_theme_stylebox_override("panel", chips_style)
 	mult_pill.add_theme_stylebox_override("panel", mult_style)
-	legend_panel.add_theme_stylebox_override("panel", panel_vintage)
-	log_panel.add_theme_stylebox_override("panel", panel_vintage)
-	_composition_panel.add_theme_stylebox_override("panel", panel_vintage)
 	_sticker_case_panel.add_theme_stylebox_override("panel", panel_vintage)
 	_tools_panel.add_theme_stylebox_override("panel", panel_vintage)
 	result_overlay.add_theme_stylebox_override("panel", overlay_style)
 	result_details.add_theme_color_override("font_color", VintageTheme.INK_TEXT)
+	result_details.add_theme_font_override("font", VintageTheme.PIXEL)
 
 	# Expressive massive ExtraBold digits without thin outlines for Chips (blue) vs Multipliers (terracotta-orange)
 	VintageTheme.style_chip_label(chips_label, false, 0)
-	chips_label.add_theme_font_size_override("font_size", 21)
+	chips_label.add_theme_font_size_override("font_size", VintageTheme.SIZE_BODY)
+	chips_label.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
 	VintageTheme.style_mult_label(mult_label, false, 0)
-	mult_label.add_theme_font_size_override("font_size", 21)
+	mult_label.add_theme_font_size_override("font_size", VintageTheme.SIZE_BODY)
+	mult_label.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
 	if times_lbl != null:
-		times_lbl.add_theme_font_override("font", VintageTheme.get_cartoon_number_font())
+		times_lbl.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
 		times_lbl.add_theme_color_override("font_color", VintageTheme.INK)
-	score_label.add_theme_font_override("font", VintageTheme.get_cartoon_number_font())
-	target_label.add_theme_font_override("font", VintageTheme.get_cartoon_number_font())
+	score_label.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
+	target_label.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
 
 	# 1930s double ink rim & corner brass rivets across major cards/panels
 	VintageTheme.attach_cartoon_frame(top_bar_panel, true, true, 5.5)
-	VintageTheme.attach_cartoon_frame(legend_panel, true, true, 5.5)
-	VintageTheme.attach_cartoon_frame(log_panel, true, true, 5.5)
-	VintageTheme.attach_cartoon_frame(_composition_panel, true, true, 5.5)
+	VintageTheme.attach_cartoon_frame(_boss_banner, false, true, 3.0)
 	VintageTheme.attach_cartoon_frame(_sticker_case_panel, true, true, 4.5)
 	VintageTheme.attach_cartoon_frame(_tools_panel, true, true, 4.5)
 	VintageTheme.attach_cartoon_frame(result_overlay, true, true, 6.5)
@@ -1073,6 +1133,14 @@ func _sync_left_column_positions() -> void:
 	_composition_panel.offset_bottom = _composition_panel.offset_top + _composition_panel.size.y
 
 
+func _slide_composition_below_legend() -> void:
+	var legend_panel := $Root/LegendPanel as PanelContainer
+	if _left_column_tween != null:
+		_left_column_tween.kill()
+	_left_column_tween = create_tween()
+	_left_column_tween.tween_property(_composition_panel, "position:y", legend_panel.position.y + legend_panel.size.y + 8.0, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+
 func _update_mat_pads_layout() -> void:
 	if _unfold_pad == null or _scramble_pad == null:
 		return
@@ -1095,6 +1163,7 @@ func set_unfolded_state(unfolded: bool) -> void:
 	if _unfold_pad == null:
 		return
 	_unfold_pad.set_active_toggle(unfolded)
+	boss_avatar_panel.set_mat_needed(unfolded)
 	if unfolded:
 		_unfold_pad.set_labels("СВЕРНУТЬ", "Пробел")
 		_unfold_pad.tooltip_text = "Свернуть обратно в 3D-куб (Пробел)"
@@ -1162,31 +1231,32 @@ func update_run_stats(run_mgr: RunManager, score: int, target: int, moves_left: 
 	round_caption.text = "%s ⓘ" % run_mgr.get_stage_header_text()
 	round_label.text = run_mgr.get_hud_level_text()
 	target_label.text = str(target)
-	score_label.text = str(score)
+	_show_score(score)
 	moves_label.text = "%d / %d" % [moves_left, max_moves]
 	_coins_label.text = str(run_mgr.coins)
+	_stage_path.show_level(run_mgr.current_level_in_stage, run_mgr.get_boss_info()["color"])
+	_target_bar.set_boss_level(run_mgr.is_boss_level())
+	_move_stones.show_moves(moves_left, max_moves)
 
 	if run_mgr.is_endless_mode:
 		round_caption.add_theme_color_override("font_color", VintageTheme.INK_PLUM)
 	else:
 		round_caption.add_theme_color_override("font_color", VintageTheme.INK_MUTED)
 
-	var pair_rule := get_node_or_null("Root/LegendPanel/Pad/List/PairRule")
-	if pair_rule is RichTextLabel:
-		var pr_bb := pair_rule as RichTextLabel
-		if run_mgr.is_perfectionism_active():
-			pr_bb.text = "• Пара (2): [color=#9E2A1C][b]0 (Перфекц.)[/b][/color]"
-		else:
-			pr_bb.text = "• Пара (2): %s × %s" % [_fmt_chip_bb("5"), _fmt_mult_bb("1")]
-	elif pair_rule is Label:
-		var pr_lbl := pair_rule as Label
-		if run_mgr.is_perfectionism_active():
-			pr_lbl.text = "• Пара (2): 0 (Перфекц.)"
-			pr_lbl.add_theme_color_override("font_color", VintageTheme.INK_CRIMSON)
-		else:
-			pr_lbl.text = "• Пара (2): 5 × 1"
-			pr_lbl.add_theme_color_override("font_color", VintageTheme.INK_COBALTSLATE)
+	var pair_rule := $Root/LegendPanel/Pad/List/PairRule as RichTextLabel
+	var pairs_off := run_mgr.is_perfectionism_active()
+	pair_rule.clear()
+	_add_icon_line(
+		pair_rule,
+		ComboIcons.for_type("pair"),
+		ComboIcons.SIZE_BODY,
+		"Пара (2): [color=#9E2A1C][b]0 (Перфекц.)[/b][/color]" if pairs_off else "Пара (2): %s × %s" % [_fmt_chip_bb("5"), _fmt_mult_bb("1")],
+		Color(1, 1, 1, 0.45) if pairs_off else Color.WHITE
+	)
 
+	boss_avatar_panel.update_from_run(run_mgr, score, target, _last_boss_cube)
+	_posters.show_stage(run_mgr.current_stage, run_mgr.is_boss_level())
+	combo_log_panel.reset_size.call_deferred()
 	if run_mgr.is_boss_level():
 		var boss := run_mgr.get_boss_info(run_mgr.current_stage, _last_boss_cube)
 		var disp := run_mgr.get_boss_modifier_display(run_mgr.current_stage, _last_boss_cube)
@@ -1197,6 +1267,7 @@ func update_run_stats(run_mgr: RunManager, score: int, target: int, moves_left: 
 
 		var banner_bg := boss_col.lerp(VintageTheme.CHOCOLATE, 0.80)
 		var banner_text_col := boss_col.lerp(Color("#FFF5DD"), 0.55)
+		var is_entrance := not _boss_banner.visible
 		_boss_banner.visible = true
 		_boss_banner.add_theme_stylebox_override("panel", VintageTheme.make_style(banner_bg, boss_col.lerp(VintageTheme.BRASS, 0.35), 2, 10, Vector2(3, 4), 1))
 		_boss_swatch.color = boss_col
@@ -1220,6 +1291,8 @@ func update_run_stats(run_mgr: RunManager, score: int, target: int, moves_left: 
 		_boss_banner.reset_size()
 		_boss_banner.offset_left = -_boss_banner.size.x * 0.5
 		_boss_banner.offset_right = _boss_banner.size.x * 0.5
+		if is_entrance:
+			_play_banner_entrance()
 	else:
 		round_card.add_theme_stylebox_override("panel", _card_dark_style)
 		round_label.add_theme_color_override("font_color", VintageTheme.INK_TEXT)
@@ -1228,6 +1301,7 @@ func update_run_stats(run_mgr: RunManager, score: int, target: int, moves_left: 
 	if _boss_preview_tooltip != null and _boss_preview_tooltip.visible:
 		_on_round_card_hovered()
 
+	_set_moves_heartbeat(moves_left == 1 and score < target)
 	if moves_left <= 1:
 		moves_label.add_theme_color_override("font_color", VintageTheme.INK_CRIMSON)
 	elif moves_left <= 2:
@@ -1239,6 +1313,53 @@ func update_run_stats(run_mgr: RunManager, score: int, target: int, moves_left: 
 		set_score_threshold_state(true, false)
 	else:
 		set_score_threshold_state(false, false)
+
+
+func _show_score(score: int) -> void:
+	score_label.text = str(score)
+	_target_bar.show_progress(score, int(target_label.text))
+
+
+## Quiet details under the numbers of the top bar.
+func _add_top_bar_details() -> void:
+	for card: Control in [round_label, score_label, moves_label]:
+		(card.get_parent() as VBoxContainer).add_theme_constant_override("separation", -1)
+	var padding := $Root/TopMargin/TopBarPanel/TopBarPadding as MarginContainer
+	padding.add_theme_constant_override("margin_top", 8)
+	padding.add_theme_constant_override("margin_bottom", 8)
+	_stage_path = HudDetails.StagePath.new()
+	round_label.get_parent().add_child(_stage_path)
+	_target_bar = HudDetails.TargetBar.new()
+	score_label.get_parent().add_child(_target_bar)
+	_move_stones = HudDetails.MoveStones.new()
+	moves_label.get_parent().add_child(_move_stones)
+
+
+func _play_banner_entrance() -> void:
+	_boss_banner.pivot_offset = _boss_banner.size * 0.5
+	_boss_banner.scale = Vector2(0.4, 1.3)
+	_boss_banner.rotation = 0.05
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(_boss_banner, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_boss_banner, "rotation", 0.0, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+## The last move makes the counter beat like a heart until it is spent.
+func _set_moves_heartbeat(active: bool) -> void:
+	if active == (_heartbeat_tween != null):
+		return
+	if not active:
+		_heartbeat_tween.kill()
+		_heartbeat_tween = null
+		moves_card.scale = Vector2.ONE
+		return
+	moves_card.pivot_offset = moves_card.size * 0.5
+	_heartbeat_tween = create_tween().set_loops()
+	_heartbeat_tween.tween_property(moves_card, "scale", Vector2(1.07, 1.07), 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_heartbeat_tween.tween_property(moves_card, "scale", Vector2.ONE, 0.16)
+	_heartbeat_tween.tween_property(moves_card, "scale", Vector2(1.04, 1.04), 0.10)
+	_heartbeat_tween.tween_property(moves_card, "scale", Vector2.ONE, 0.18)
+	_heartbeat_tween.tween_interval(0.55)
 
 
 func show_boss_phase_transition(new_phase: int, run_mgr: RunManager, cube: CubeLogic = null) -> void:
@@ -1263,7 +1384,7 @@ func update_stats(round_num: int, score: int, target: int, moves_left: int, max_
 	round_caption.text = "ЭТАП %d / 7" % round_num
 	round_label.text = "Раунд %d" % round_num
 	target_label.text = str(target)
-	score_label.text = str(score)
+	_show_score(score)
 	moves_label.text = "%d / %d" % [moves_left, max_moves]
 
 
@@ -1388,8 +1509,11 @@ func animate_score_roll(from_score: int, to_score: int, target: int) -> void:
 		_score_roll_tween.kill()
 		_score_roll_tween = null
 
+	if boss_avatar_panel.visible:
+		boss_avatar_panel.set_score(to_score, target)
+
 	if to_score <= from_score or _score_roll_skip:
-		score_label.text = str(to_score)
+		_show_score(to_score)
 		if target > 0 and to_score >= target:
 			set_score_threshold_state(true, from_score < target)
 		return
@@ -1399,7 +1523,7 @@ func animate_score_roll(from_score: int, to_score: int, target: int) -> void:
 	_score_roll_tween = create_tween()
 	_score_roll_tween.tween_method(func(val: float) -> void:
 		var cur := mini(to_score, maxi(from_score, roundi(val)))
-		score_label.text = str(cur)
+		_show_score(cur)
 		if target > 0 and cur >= target and not _score_threshold_reached:
 			set_score_threshold_state(true, true)
 	, float(from_score), float(to_score), duration).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
@@ -1416,7 +1540,7 @@ func animate_score_roll(from_score: int, to_score: int, target: int) -> void:
 		await tree.process_frame
 
 	_score_roll_tween = null
-	score_label.text = str(to_score)
+	_show_score(to_score)
 	if target > 0 and to_score >= target:
 		set_score_threshold_state(true, from_score < target and not _score_threshold_reached)
 	else:
@@ -1428,10 +1552,10 @@ func update_scramble_button(run_mgr: RunManager, locked_by_state: bool = false) 
 		return
 	var emp_blocked := run_mgr.is_scramble_disabled_by_boss()
 	if emp_blocked:
-		_scramble_pad.set_labels("ПЕРЕМЕШАТЬ (ЭМИ)", "Заблокировано")
+		_scramble_pad.set_labels("ПЕРЕМЕШАТЬ", "ЭМИ: закрыто")
 		_scramble_pad.tooltip_text = "Заблокировано модификатором «ЭМИ-помехи»"
 	else:
-		_scramble_pad.set_labels("ПЕРЕМЕШАТЬ (%d/%d)" % [run_mgr.current_scrambles, run_mgr.max_scrambles], "Клавиша R")
+		_scramble_pad.set_labels("ПЕРЕМЕШАТЬ", "%d/%d • R" % [run_mgr.current_scrambles, run_mgr.max_scrambles])
 		_scramble_pad.tooltip_text = "Перемешать куб без траты хода (клавиша R)"
 	var can_use := run_mgr.can_scramble() and not locked_by_state
 	_scramble_pad.disabled = not can_use
@@ -1450,7 +1574,7 @@ func show_scramble_preview(eval_result: Dictionary, run_mgr: RunManager) -> void
 	mult_label.text = mult_str
 	combo_banner.text = "Потенциал: %d (%d/%d)" % [potential, run_mgr.current_scrambles, run_mgr.max_scrambles]
 	combo_banner.add_theme_color_override("font_color", VintageTheme.INK_COBALTSLATE)
-	combo_log_label.text = _format_combo_log(eval_result)
+	_show_combo_log(eval_result)
 	_punch_node(combo_banner)
 
 
@@ -1469,7 +1593,7 @@ func show_turn_result(eval_result: Dictionary, animate_score_label: bool = true)
 
 	combo_banner.text = "+%d ОЧКОВ (%d × %s)" % [gained, chips, mult_str]
 	combo_banner.add_theme_color_override("font_color", VintageTheme.INK_GOLD)
-	combo_log_label.text = _format_combo_log(eval_result)
+	_show_combo_log(eval_result)
 
 	if chips_changed and chips_pill != null:
 		_punch_node(chips_pill, 1.18)
@@ -1488,19 +1612,39 @@ func _fmt_mult_bb(val_text: String) -> String:
 	return "[color=%s][b]%s[/b][/color]" % [VintageTheme.MULT_WINE_HEX, val_text]
 
 
-func _format_combo_log(eval_result: Dictionary) -> String:
+## Appends "icon text" to a label. The icon is centred on the line.
+func _add_icon_line(lbl: RichTextLabel, icon: Texture2D, icon_size: int, bbcode: String, tint: Color = Color.WHITE) -> void:
+	lbl.add_image(icon, icon_size, icon_size, tint, INLINE_ALIGNMENT_CENTER)
+	lbl.append_text("[font_size=%d] [/font_size]" % VintageTheme.SIZE_SMALL + bbcode)
+
+
+func _show_combo_log(eval_result: Dictionary) -> void:
+	var lines := _format_combo_log(eval_result)
+	_posters.make_room_for(lines.size())
+	combo_log_label.clear()
+	for i in range(lines.size()):
+		if i > 0:
+			combo_log_label.newline()
+		if lines[i].has("icon"):
+			_add_icon_line(combo_log_label, lines[i]["icon"], lines[i].get("size", ComboIcons.SIZE_SMALL), lines[i]["text"])
+		else:
+			combo_log_label.append_text(lines[i]["text"])
+
+
+## Lines of the "ПОСЛЕДНИЙ ХОД" card: {text, icon?, size?}.
+func _format_combo_log(eval_result: Dictionary) -> Array[Dictionary]:
 	var major_list: Array = eval_result.get("major_patterns", [])
 	var pair_list: Array = eval_result.get("pair_patterns", [])
 	var single_list: Array = eval_result.get("single_cells", [])
 
-	var lines: Array[String] = []
+	var lines: Array[Dictionary] = []
 	for p in major_list:
-		lines.append("[b]%s[/b] (%s): %s × %s" % [
-			p["label"],
+		lines.append({"icon": ComboIcons.for_pattern(p), "text": "[b]%s[/b] (%s) %s×%s" % [
+			p.get("base_label", p["label"]), # extra cells are shown by the icon
 			p["face_name"],
 			_fmt_chip_bb("+%d" % int(p["chips"])),
 			_fmt_mult_bb("+%s" % Scorer.format_mult(float(p["mult"]))),
-		])
+		]})
 	if not pair_list.is_empty():
 		var pair_chips := 0
 		var pair_mult := 0.0
@@ -1508,66 +1652,46 @@ func _format_combo_log(eval_result: Dictionary) -> String:
 			pair_chips += int(p["chips"])
 			pair_mult += float(p.get("mult", 0.0))
 		if pair_mult > 0.01:
-			lines.append("[b]Пары ×%d[/b]: %s × %s" % [
+			lines.append({"icon": ComboIcons.for_type("pair"), "text": "[b]Пары ×%d[/b]: %s×%s" % [
 				pair_list.size(),
 				_fmt_chip_bb("+%d" % pair_chips),
 				_fmt_mult_bb("+%s" % Scorer.format_mult(pair_mult)),
-			])
+			]})
 		else:
-			lines.append("[b]Пары ×%d[/b]: %s × %s" % [
+			lines.append({"icon": ComboIcons.for_type("pair"), "text": "[b]Пары ×%d[/b]: %s×%s" % [
 				pair_list.size(),
 				_fmt_chip_bb("+%d" % pair_chips),
 				_fmt_mult_bb("1"),
-			])
+			]})
 	if not single_list.is_empty():
 		var single_chips := single_list.size() * Scorer.SINGLE_CHIPS
-		lines.append("[b]Одиночные ×%d[/b]: %s × %s" % [
+		lines.append({"icon": ComboIcons.for_type("single"), "text": "[b]Одиночные ×%d[/b]: %s×%s" % [
 			single_list.size(),
 			_fmt_chip_bb("+%d" % single_chips),
 			_fmt_mult_bb("1"),
-		])
+		]})
 
 	var sticker_bonuses: Array = eval_result.get("sticker_bonuses", [])
 	for sb in sticker_bonuses:
 		var sid := String(sb.get("id", ""))
-		var icon_txt := "⚡"
-		var col_hex := "#8A5000"
-		if sid == StickerManager.ID_ROOK:
-			icon_txt = "♜"
-			col_hex = "#1A5276"
-		elif sid == StickerManager.ID_BISHOP:
-			icon_txt = "♝"
-			col_hex = "#17633B"
-		elif sid == StickerManager.ID_DOUBLET:
-			icon_txt = "🎲"
-			col_hex = "#8A5000"
+		var col_hex: String = {StickerManager.ID_ROOK: "#1A5276", StickerManager.ID_BISHOP: "#17633B"}.get(sid, "#8A5000")
 		var mult_val := float(sb.get("mult", 0.0))
-		if mult_val > 0.01:
-			lines.append("[color=%s][b]%s %s[/b][/color] (%s): %s × %s" % [
-				col_hex,
-				icon_txt,
-				sb["label"],
-				sb["face_name"],
-				_fmt_chip_bb("+%d" % int(sb["chips"])),
-				_fmt_mult_bb("+%s" % Scorer.format_mult(mult_val)),
-			])
-		else:
-			lines.append("[color=%s][b]%s %s[/b][/color] (%s): %s" % [
-				col_hex,
-				icon_txt,
-				sb["label"],
-				sb["face_name"],
-				_fmt_chip_bb("+%d" % int(sb["chips"])),
-			])
+		lines.append({"icon": ItemIcons.texture(sid), "size": 16, "text": "[color=%s][b]%s[/b][/color] (%s): %s%s" % [
+			col_hex,
+			sb["label"],
+			sb["face_name"],
+			_fmt_chip_bb("+%d" % int(sb["chips"])),
+			"×" + _fmt_mult_bb("+%s" % Scorer.format_mult(mult_val)) if mult_val > 0.01 else "",
+		]})
 
 	var debuffed_cnt: int = int(eval_result.get("debuffed_count", 0))
 	if lines.is_empty():
-		lines.append("[color=#5D422A]Нет собранных комбинаций (0 очков)[/color]")
+		lines.append({"text": "[color=#5D422A]Нет собранных комбинаций (0 очков)[/color]"})
 	if debuffed_cnt > 0:
-		lines.append("[color=#9E2A1C]Отключено (белые): %d[/color]" % debuffed_cnt)
+		lines.append({"text": "[color=#9E2A1C]Отключено клеток: %d[/color]" % debuffed_cnt})
 	var combo_cells: int = int(eval_result.get("covered_cell_count", 0)) - single_list.size()
-	lines.append("[color=#5D422A]В комбинациях: %d / 27[/color]" % combo_cells)
-	return "\n".join(lines)
+	lines.append({"text": "[color=#5D422A]В комбинациях: %d / 27[/color]" % combo_cells})
+	return lines
 
 
 func update_sticker_case(case_items: Array[Dictionary], selected_slot: int) -> void:
@@ -1587,7 +1711,7 @@ func update_sticker_case(case_items: Array[Dictionary], selected_slot: int) -> v
 			var sell_extra := " + 1 «Перемешать»" if sid == StickerManager.ID_MASOCHIST else ""
 			var is_sel := (i == selected_slot)
 			btn.disabled = false
-			btn.tooltip_text = "%s [%s] • %s\n%s\n💰 Продажа из Кейса: %d мон.%s\nНажмите ЛКМ для прицеливания или продажи" % [
+			btn.tooltip_text = "%s [%s] • %s\n%s\nПродажа из Кейса: %d мон.%s\nНажмите ЛКМ для прицеливания или продажи" % [
 				String(item.get("name", "Наклейка")),
 				r_label,
 				dur_txt,
@@ -1614,7 +1738,8 @@ func update_sticker_case(case_items: Array[Dictionary], selected_slot: int) -> v
 			var sel_sid := String(sel_item.get("id", ""))
 			var sel_price := StickerManager.get_sticker_sell_price(sel_item)
 			var extra_str := " и +1 Пер." if sel_sid == StickerManager.ID_MASOCHIST else ""
-			_case_sell_button.text = "💰 Продать «%s» (+%d мон.%s)" % [
+			_case_sell_button.icon = ItemIcons.texture(sel_sid)
+			_case_sell_button.text = "Продать «%s» (+%d мон.%s)" % [
 				String(sel_item.get("name", "Наклейка")),
 				sel_price,
 				extra_str,
@@ -1782,19 +1907,19 @@ func set_aim_preview_text(
 
 	match sid:
 		StickerManager.ID_ROOK:
-			combo_banner.text = "♜ %s • %s (+%d) • ЛКМ" % [s_name, face_name, chips]
+			combo_banner.text = "%s • %s (+%d) • ЛКМ" % [s_name, face_name, chips]
 			combo_banner.add_theme_color_override("font_color", VintageTheme.INK_COBALTSLATE)
 		StickerManager.ID_BISHOP:
-			combo_banner.text = "♝ %s • %s (+%d) • ЛКМ" % [s_name, face_name, chips]
+			combo_banner.text = "%s • %s (+%d) • ЛКМ" % [s_name, face_name, chips]
 			combo_banner.add_theme_color_override("font_color", VintageTheme.INK_EMERALD)
 		StickerManager.ID_PRISM:
-			combo_banner.text = "💎 %s • %s (%d х.) • ЛКМ" % [s_name, face_name, int(sticker_item.get("timer", 10))]
+			combo_banner.text = "%s • %s (%d х.) • ЛКМ" % [s_name, face_name, int(sticker_item.get("timer", 10))]
 			combo_banner.add_theme_color_override("font_color", VintageTheme.INK_PLUM)
 		StickerManager.ID_MASOCHIST:
-			combo_banner.text = "🎭 %s • %s (при потере +1 ход, +1 Пер.) • ЛКМ" % [s_name, face_name]
+			combo_banner.text = "%s • %s (при потере +1 ход, +1 Пер.) • ЛКМ" % [s_name, face_name]
 			combo_banner.add_theme_color_override("font_color", VintageTheme.INK_CRIMSON)
 		StickerManager.ID_DOUBLET:
-			combo_banner.text = "🎲 %s • %s (+%d, +%s×) • ЛКМ" % [s_name, face_name, chips, Scorer.format_mult(mult)]
+			combo_banner.text = "%s • %s (+%d, +%s×) • ЛКМ" % [s_name, face_name, chips, Scorer.format_mult(mult)]
 			combo_banner.add_theme_color_override("font_color", VintageTheme.INK_GOLD)
 		StickerManager.ID_BOMB:
 			var bomb_targets: Array = preview.get("risk_targets", [])
@@ -1804,10 +1929,10 @@ func set_aim_preview_text(
 					if cube.has_cell_sticker(int(bt["face"]), int(bt["index"])):
 						bomb_risk += 1
 			if bomb_risk > 0:
-				combo_banner.text = "💣 %s • Срыв: %d!" % [face_name, bomb_risk]
+				combo_banner.text = "%s • Срыв: %d!" % [face_name, bomb_risk]
 				combo_banner.add_theme_color_override("font_color", VintageTheme.INK_CRIMSON)
 			else:
-				combo_banner.text = "💣 %s (5 кл., +5) • ЛКМ" % face_name
+				combo_banner.text = "%s (5 кл., +5) • ЛКМ" % face_name
 				combo_banner.add_theme_color_override("font_color", Color("#9C4500"))
 		_:
 			var risk_targets: Array = preview.get("risk_targets", [])
@@ -1817,10 +1942,10 @@ func set_aim_preview_text(
 					if cube.has_cell_sticker(int(t["face"]), int(t["index"])):
 						risk_count += 1
 			if risk_count > 0:
-				combo_banner.text = "⚡ %s (+%d, +%s×) • Срыв: %d!" % [face_name, chips, Scorer.format_mult(mult), risk_count]
+				combo_banner.text = "%s (+%d, +%s×) • Срыв: %d!" % [face_name, chips, Scorer.format_mult(mult), risk_count]
 				combo_banner.add_theme_color_override("font_color", VintageTheme.INK_CRIMSON)
 			else:
-				combo_banner.text = "⚡ %s (+%d, +%s×) • ЛКМ" % [face_name, chips, Scorer.format_mult(mult)]
+				combo_banner.text = "%s (+%d, +%s×) • ЛКМ" % [face_name, chips, Scorer.format_mult(mult)]
 				combo_banner.add_theme_color_override("font_color", VintageTheme.INK_GOLD)
 
 
@@ -1841,12 +1966,14 @@ func clear_turn_result() -> void:
 		mult_pill.scale = Vector2.ONE
 	combo_banner.text = "Свайпните слой на кубе"
 	combo_banner.add_theme_color_override("font_color", VintageTheme.INK_DEEP)
-	combo_log_label.text = "[color=#3A2513]• Свайп ЛКМ — поворот слоя\n• ПКМ / Esc — отмена свайпа\n• ПКМ / WASD — вращение куба\n• Замок / 2× клик — блок грани[/color]"
+	_posters.make_room_for(4)
+	combo_log_label.clear()
+	combo_log_label.append_text("[color=#3A2513]• Свайп ЛКМ — поворот слоя\n• ПКМ / Esc — отмена свайпа\n• ПКМ / WASD — вращение куба\n• Замок / 2× клик — блок грани[/color]")
 
 
 func _build_receipt_panel() -> void:
-	var semi_font := VintageTheme.get_semibold_font()
-	var bold_font := VintageTheme.get_bold_font()
+	var semi_font := VintageTheme.PIXEL
+	var bold_font := VintageTheme.PIXEL_BOLD
 
 	_receipt_panel = PanelContainer.new()
 	_receipt_panel.name = "RewardReceiptPanel"
@@ -1868,7 +1995,7 @@ func _build_receipt_panel() -> void:
 	_receipt_subtitle_lbl = Label.new()
 	_receipt_subtitle_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_receipt_subtitle_lbl.add_theme_font_override("font", bold_font)
-	_receipt_subtitle_lbl.add_theme_font_size_override("font_size", 13)
+	_receipt_subtitle_lbl.add_theme_font_size_override("font_size", VintageTheme.SIZE_BODY)
 	_receipt_subtitle_lbl.add_theme_color_override("font_color", VintageTheme.INK_MUTED)
 	vbox.add_child(_receipt_subtitle_lbl)
 
@@ -1908,14 +2035,14 @@ func _build_receipt_panel() -> void:
 	_receipt_boss_restore_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_receipt_boss_restore_lbl.visible = false
 	_receipt_boss_restore_lbl.add_theme_font_override("font", semi_font)
-	_receipt_boss_restore_lbl.add_theme_font_size_override("font_size", 13)
+	_receipt_boss_restore_lbl.add_theme_font_size_override("font_size", VintageTheme.SIZE_BODY)
 	_receipt_boss_restore_lbl.add_theme_color_override("font_color", VintageTheme.INK_EMERALD)
 	vbox.add_child(_receipt_boss_restore_lbl)
 
 
 func _create_receipt_row(title_text: String, is_total: bool) -> Dictionary:
-	var semi_font := VintageTheme.get_semibold_font()
-	var bold_font := VintageTheme.get_bold_font()
+	var semi_font := VintageTheme.PIXEL
+	var bold_font := VintageTheme.PIXEL_BOLD
 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
@@ -1925,7 +2052,7 @@ func _create_receipt_row(title_text: String, is_total: bool) -> Dictionary:
 	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_lbl.text = title_text
 	name_lbl.add_theme_font_override("font", bold_font if is_total else semi_font)
-	name_lbl.add_theme_font_size_override("font_size", 16 if is_total else 14)
+	name_lbl.add_theme_font_size_override("font_size", VintageTheme.SIZE_BODY)
 	name_lbl.add_theme_color_override("font_color", VintageTheme.INK_DEEP if is_total else VintageTheme.INK_TEXT)
 	row.add_child(name_lbl)
 
@@ -1933,7 +2060,7 @@ func _create_receipt_row(title_text: String, is_total: bool) -> Dictionary:
 	val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	val_lbl.text = "+0"
 	val_lbl.add_theme_font_override("font", bold_font)
-	val_lbl.add_theme_font_size_override("font_size", 17 if is_total else 15)
+	val_lbl.add_theme_font_size_override("font_size", VintageTheme.SIZE_BODY)
 	val_lbl.add_theme_color_override("font_color", VintageTheme.INK_GOLD)
 	row.add_child(val_lbl)
 
@@ -2009,8 +2136,8 @@ func _build_victory_postcard_panel() -> void:
 	var mast_lbl := Label.new()
 	mast_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mast_lbl.text = "★ ЭКСТРЕННАЯ ГАЗЕТА • СПЕЦВЫПУСК 1930 ★"
-	mast_lbl.add_theme_font_override("font", VintageTheme.get_bold_font())
-	mast_lbl.add_theme_font_size_override("font_size", 11)
+	mast_lbl.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
+	mast_lbl.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
 	mast_lbl.add_theme_color_override("font_color", VintageTheme.INK_CRIMSON)
 	masthead.add_child(mast_lbl)
 
@@ -2025,8 +2152,8 @@ func _build_victory_postcard_panel() -> void:
 	stamp.add_child(st_pad)
 	var st_lbl := Label.new()
 	st_lbl.text = "ЭТАП 7/7"
-	st_lbl.add_theme_font_override("font", VintageTheme.get_bold_font())
-	st_lbl.add_theme_font_size_override("font_size", 10)
+	st_lbl.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
+	st_lbl.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
 	st_lbl.add_theme_color_override("font_color", VintageTheme.INK_DEEP)
 	st_pad.add_child(st_lbl)
 
@@ -2038,8 +2165,8 @@ func _build_victory_postcard_panel() -> void:
 	_victory_headline_lbl = Label.new()
 	_victory_headline_lbl.text = "ВЕЛИКИЙ СКРАМБЛ ПОВЕРЖЕН!"
 	_victory_headline_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_victory_headline_lbl.add_theme_font_override("font", VintageTheme.get_bold_font())
-	_victory_headline_lbl.add_theme_font_size_override("font_size", 18)
+	_victory_headline_lbl.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
+	_victory_headline_lbl.add_theme_font_size_override("font_size", VintageTheme.SIZE_TITLE)
 	_victory_headline_lbl.add_theme_color_override("font_color", VintageTheme.INK_DEEP)
 	v.add_child(_victory_headline_lbl)
 
@@ -2047,7 +2174,8 @@ func _build_victory_postcard_panel() -> void:
 	_victory_subhead_lbl.text = "Чемпион стола укротил все три фазы финального куба."
 	_victory_subhead_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_victory_subhead_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_victory_subhead_lbl.add_theme_font_size_override("font_size", 12)
+	_victory_subhead_lbl.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
+	_victory_subhead_lbl.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
 	_victory_subhead_lbl.add_theme_color_override("font_color", VintageTheme.INK_MUTED)
 	v.add_child(_victory_subhead_lbl)
 
@@ -2088,16 +2216,16 @@ func _make_postcard_stat_cell(parent_grid: GridContainer, cap_txt: String, val_c
 	var cap := Label.new()
 	cap.text = cap_txt
 	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cap.add_theme_font_override("font", VintageTheme.get_bold_font())
-	cap.add_theme_font_size_override("font_size", 10)
+	cap.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
+	cap.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
 	cap.add_theme_color_override("font_color", VintageTheme.INK_MUTED)
 	col.add_child(cap)
 
 	var val := Label.new()
 	val.text = "—"
 	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	val.add_theme_font_override("font", VintageTheme.get_cartoon_number_font())
-	val.add_theme_font_size_override("font_size", 17)
+	val.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
+	val.add_theme_font_size_override("font_size", VintageTheme.SIZE_BODY)
 	val.add_theme_color_override("font_color", val_col)
 	col.add_child(val)
 	return val
@@ -2221,7 +2349,7 @@ func show_level_clear_overlay(run_mgr: RunManager, score: int, target: int, move
 
 	result_title.text = "НАГРАДА ЗА ЭТАП"
 	var header_tag := "БОСС ПОБЕЖДЁН!" if run_mgr.is_boss_level() else ("%s ПРОЙДЕНО!" % run_mgr.get_level_name().to_upper())
-	result_title.add_theme_color_override("font_color", VintageTheme.INK_GOLD if run_mgr.is_boss_level() else VintageTheme.INK_EMERALD)
+	VintageTheme.style_title_plaque(result_title, Color("#6B4712") if run_mgr.is_boss_level() else Color("#1E4D33"))
 	result_overlay.add_theme_stylebox_override("panel", VintageTheme.make_style(VintageTheme.PARCHMENT, VintageTheme.INK, 3, 16, Vector2(4, 5), 1))
 
 	_configure_and_play_receipt(run_mgr, score, target, moves_left, reward_info, header_tag)
@@ -2238,7 +2366,7 @@ func show_level_clear_overlay(run_mgr: RunManager, score: int, target: int, move
 		next_desc = "Далее: Этап %d — Ребро I (цель %d)" % [next_stage, next_target]
 
 	if run_mgr.current_stage < RunManager.MAX_MAIN_STAGE:
-		next_desc += "  •  Финал: %s" % run_mgr.get_stage_boss_preview_name(RunManager.MAX_MAIN_STAGE)
+		next_desc += "\nФинал: %s" % run_mgr.get_stage_boss_preview_name(RunManager.MAX_MAIN_STAGE)
 
 	result_details.text = next_desc
 	result_action_button.text = "Перейти в магазин"
@@ -2258,7 +2386,7 @@ func show_victory_overlay(run_mgr: RunManager, score: int, target: int, _moves_l
 	_stage_progress_widget.configure(RunManager.LEVELS_PER_STAGE, true, String(boss["name"]), boss["color"])
 
 	result_title.text = "ТРИУМФ! ПОБЕДА В ЗАБЕГЕ!"
-	result_title.add_theme_color_override("font_color", VintageTheme.INK_GOLD)
+	VintageTheme.style_title_plaque(result_title, Color("#6B4712"))
 	result_overlay.add_theme_stylebox_override("panel", VintageTheme.make_style(VintageTheme.PARCHMENT, VintageTheme.INK, 3, 16, Vector2(5, 6), 1))
 
 	if _victory_postcard_panel != null:
@@ -2274,7 +2402,7 @@ func show_victory_overlay(run_mgr: RunManager, score: int, target: int, _moves_l
 		vtw.tween_property(_victory_postcard_panel, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT).set_delay(0.06)
 		vtw.tween_property(_victory_postcard_panel, "modulate:a", 1.0, 0.20).set_delay(0.06)
 
-	result_details.text = "Бой с «Великим Скрамблом»: %d / %d  •  Открыт Бесконечный режим!" % [score, target]
+	result_details.text = "Бой с «Великим Скрамблом»: %d / %d\nОткрыт Бесконечный режим!" % [score, target]
 	result_action_button.text = "Новый забег"
 	_style_button(result_action_button, VintageTheme.EMERALD, VintageTheme.EMERALD_LIGHT, VintageTheme.INK)
 	_secondary_action_button.text = "Бесконечный режим"
@@ -2284,6 +2412,7 @@ func show_victory_overlay(run_mgr: RunManager, score: int, target: int, _moves_l
 
 func show_defeat_overlay(run_mgr: RunManager, score: int, target: int) -> void:
 	_overlay_mode = OverlayMode.DEFEAT
+	boss_avatar_panel.gloat()
 	_receipt_panel.visible = false
 	if _victory_postcard_panel != null:
 		_victory_postcard_panel.visible = false
@@ -2297,10 +2426,10 @@ func show_defeat_overlay(run_mgr: RunManager, score: int, target: int) -> void:
 	_stage_progress_widget.configure(run_mgr.current_level_in_stage, false, preview_boss_name, boss["color"])
 
 	result_title.text = "ПОРАЖЕНИЕ"
-	result_title.add_theme_color_override("font_color", VintageTheme.INK_CRIMSON)
+	VintageTheme.style_title_plaque(result_title, Color("#6E1F16"))
 	result_overlay.add_theme_stylebox_override("panel", VintageTheme.make_style(VintageTheme.PARCHMENT, VintageTheme.INK, 3, 16, Vector2(4, 5), 1))
 
-	result_details.text = "Достигнут: %s — %s\nОчки уровня: %d / %d (ходы закончились)\nЛучший ход за забег: %d очков  •  Монет: %d" % [
+	result_details.text = "Достигнут: %s\n%s\nХоды закончились: %d / %d очков\nЛучший ход за забег: %d  •  Монет: %d" % [
 		run_mgr.get_stage_header_text(),
 		run_mgr.get_level_name(),
 		score,
@@ -2405,7 +2534,7 @@ class _StageProgressWidget extends Control:
 		var w := size.x
 		var step_w := w / 4.0
 		var icon_y := 24.0
-		var font := ThemeDB.fallback_font
+		var font := VintageTheme.PIXEL_BOLD
 
 		# Connecting lines between the 4 nodes.
 		for i in range(3):
@@ -2462,13 +2591,16 @@ class _StageProgressWidget extends Control:
 				if lbl.length() > 16:
 					lbl = lbl.substr(0, 14) + "…"
 				var text_col := VintageTheme.INK_TEXT if is_completed else (VintageTheme.INK_CRIMSON if is_failed else VintageTheme.INK_MUTED)
-				var tw := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_CENTER, -1, 12).x
-				draw_string(font, Vector2(cx - tw * 0.5, icon_y + 34.0), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, text_col)
+				var tw := font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_CENTER, -1, VintageTheme.SIZE_SMALL).x
+				draw_string(font, Vector2(cx - tw * 0.5, icon_y + 34.0), lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, VintageTheme.SIZE_SMALL, text_col)
 
 
 class _CaseSlotVisual extends Control:
 	var _item: Dictionary = {}
 	var _selected := false
+
+	func _init() -> void:
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 
 	func configure(item: Dictionary, selected: bool) -> void:
 		_item = item.duplicate(true)
@@ -2478,140 +2610,17 @@ class _CaseSlotVisual extends Control:
 	func _draw() -> void:
 		var c := size * 0.5
 		if _item.is_empty():
-			draw_circle(c, 3.0, Color("#8C7250"))
+			ItemIcons.paint(self, ItemIcons.EMPTY_STICKER, Rect2(c - Vector2(12, 12), Vector2(24, 24)), Color.WHITE, Color(1, 1, 1, 0.75))
 			return
-
 		var sid := String(_item.get("id", ""))
-		var rarity_meta := StickerManager.get_sticker_rarity_meta(sid)
-		var r_col: Color = rarity_meta["color"]
-		draw_circle(Vector2(7, 7), 2.5, r_col)
-
-		match sid:
-			StickerManager.ID_ROOK:
-				var tower := PackedVector2Array([
-					c + Vector2(-8, -11),
-					c + Vector2(-4, -11),
-					c + Vector2(-4, -7),
-					c + Vector2(-1, -7),
-					c + Vector2(-1, -11),
-					c + Vector2(1, -11),
-					c + Vector2(1, -7),
-					c + Vector2(4, -7),
-					c + Vector2(4, -11),
-					c + Vector2(8, -11),
-					c + Vector2(8, -4),
-					c + Vector2(5, -2),
-					c + Vector2(6, 7),
-					c + Vector2(9, 9),
-					c + Vector2(9, 12),
-					c + Vector2(-9, 12),
-					c + Vector2(-9, 9),
-					c + Vector2(-6, 7),
-					c + Vector2(-5, -2),
-					c + Vector2(-8, -4),
-				])
-				draw_polyline(tower + PackedVector2Array([tower[0]]), Color("#0B1016"), 2.4, true)
-				draw_colored_polygon(tower, Color("#94E2FF"))
-			StickerManager.ID_BISHOP:
-				draw_circle(c + Vector2(0, -10), 2.4, Color("#2ED573"))
-				var mitre := PackedVector2Array([
-					c + Vector2(0, -8),
-					c + Vector2(6, -1),
-					c + Vector2(5, 7),
-					c + Vector2(8, 10),
-					c + Vector2(8, 12),
-					c + Vector2(-8, 12),
-					c + Vector2(-8, 10),
-					c + Vector2(-5, 7),
-					c + Vector2(-6, -1),
-				])
-				draw_polyline(mitre + PackedVector2Array([mitre[0]]), Color("#0B1016"), 2.4, true)
-				draw_colored_polygon(mitre, Color("#2ED573"))
-				draw_line(c + Vector2(-3, -4), c + Vector2(3, 2), Color("#0B1016"), 1.8, true)
-			StickerManager.ID_PRISM:
-				var gem := PackedVector2Array([
-					c + Vector2(0, -12),
-					c + Vector2(10, 0),
-					c + Vector2(0, 12),
-					c + Vector2(-10, 0),
-				])
-				draw_polyline(gem + PackedVector2Array([gem[0]]), Color("#0B1016"), 2.6, true)
-				draw_colored_polygon(PackedVector2Array([c, gem[0], gem[1]]), Color("#E0B0FF"))
-				draw_colored_polygon(PackedVector2Array([c, gem[1], gem[2]]), Color("#74EBD5"))
-				draw_colored_polygon(PackedVector2Array([c, gem[2], gem[3]]), Color("#C084FC"))
-				draw_colored_polygon(PackedVector2Array([c, gem[3], gem[0]]), Color("#FF9FF3"))
-				_draw_case_timer_badge(c, int(_item.get("timer", 10)), Color("#C084FC"))
-			StickerManager.ID_BOMB:
-				var bc := c + Vector2(-1, 2)
-				draw_circle(bc, 9.6, Color("#0B1016"))
-				draw_circle(bc, 8.0, Color("#242B35"))
-				draw_circle(bc + Vector2(-2.5, -2.5), 2.1, Color("#95A5A6", 0.55))
-				var fuse := PackedVector2Array([
-					bc + Vector2(5, -7),
-					bc + Vector2(8, -12),
-					bc + Vector2(12, -10),
-				])
-				draw_polyline(fuse, Color("#B2BEC3"), 1.8, true)
-				draw_circle(bc + Vector2(12, -10), 2.8, Color("#FF9F43"))
-				draw_circle(bc + Vector2(12, -10), 1.4, Color("#FFF3B0"))
-				_draw_case_timer_badge(c, int(_item.get("timer", 5)), Color("#FF9F43"))
-			StickerManager.ID_MASOCHIST:
-				var heart := PackedVector2Array([
-					c + Vector2(0, -4),
-					c + Vector2(5, -12),
-					c + Vector2(11, -9),
-					c + Vector2(13, -2),
-					c + Vector2(8, 2),
-					c + Vector2(11, 6),
-					c + Vector2(0, 13),
-					c + Vector2(-11, 6),
-					c + Vector2(-8, 2),
-					c + Vector2(-13, -2),
-					c + Vector2(-11, -9),
-					c + Vector2(-5, -12),
-				])
-				draw_polyline(heart + PackedVector2Array([heart[0]]), Color("#0B1016"), 2.4, true)
-				draw_colored_polygon(heart, Color("#FF4D6D"))
-				draw_circle(c + Vector2(-4, -4), 1.5, Color("#0F172A"))
-				draw_circle(c + Vector2(4, -4), 1.5, Color("#0F172A"))
-			StickerManager.ID_DOUBLET:
-				var d1 := Rect2(c + Vector2(-12, -12), Vector2(13, 13))
-				var d2 := Rect2(c + Vector2(-1, -1), Vector2(13, 13))
-				draw_rect(d1, Color("#0B1016"), true)
-				draw_rect(d1.grow(-1.0), Color("#F8FAFC"), true)
-				draw_rect(d1.grow(-1.0), Color("#74EBD5"), false, 1.0)
-				draw_circle(c + Vector2(-9, -9), 1.4, Color("#0F172A"))
-				draw_circle(c + Vector2(-3, -3), 1.4, Color("#0F172A"))
-				draw_rect(d2, Color("#0B1016"), true)
-				draw_rect(d2.grow(-1.0), Color("#F8FAFC"), true)
-				draw_rect(d2.grow(-1.0), Color("#74EBD5"), false, 1.0)
-				draw_circle(c + Vector2(3, 3), 1.4, Color("#0F172A"))
-				draw_circle(c + Vector2(9, 9), 1.4, Color("#0F172A"))
-			_:
-				var bolt := PackedVector2Array([
-					c + Vector2(3, -13),
-					c + Vector2(-8, 1),
-					c + Vector2(-1, 1),
-					c + Vector2(-5, 13),
-					c + Vector2(8, -2),
-					c + Vector2(1, -2),
-				])
-				draw_polyline(bolt + PackedVector2Array([bolt[0]]), Color("#0B1016"), 2.6, true)
-				draw_colored_polygon(bolt, Color("#FFE600"))
-				_draw_case_timer_badge(c, int(_item.get("timer", 3)), Color("#FFE600"))
-
+		# A corner in the colour of the rarity.
+		var rarity: Color = StickerManager.get_sticker_rarity_meta(sid)["color"]
+		draw_colored_polygon(PackedVector2Array([Vector2(4, 4), Vector2(13, 4), Vector2(4, 13)]), rarity)
+		ItemIcons.paint(self, sid, Rect2(c - Vector2(17, 17), Vector2(34, 34)))
+		if not StickerManager.is_sticker_permanent(_item):
+			ItemIcons.paint_timer(self, c + Vector2(13, 10), int(_item.get("timer", 0)))
 		if _selected:
 			draw_rect(Rect2(Vector2(2, 2), size - Vector2(4, 4)), Color("#FFE600", 0.9), false, 1.8)
-
-	func _draw_case_timer_badge(c: Vector2, timer_val: int, col: Color) -> void:
-		var font := ThemeDB.fallback_font
-		if font == null:
-			return
-		var timer_text := str(timer_val)
-		var bp := c + Vector2(12, 10)
-		draw_circle(bp, 6.8, Color("#0B1016", 0.94))
-		var ts := font.get_string_size(timer_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10)
-		draw_string(font, bp + Vector2(-ts.x * 0.5, ts.y * 0.34), timer_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, col)
 
 
 class _CompositionSwatch extends Control:
@@ -2638,6 +2647,9 @@ class _ToolSlotVisual extends Control:
 	var _item: Dictionary = {}
 	var _selected := false
 
+	func _init() -> void:
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+
 	func configure(item: Dictionary, selected: bool) -> void:
 		_item = item
 		_selected = selected
@@ -2646,26 +2658,9 @@ class _ToolSlotVisual extends Control:
 	func _draw() -> void:
 		var c := size * 0.5
 		if _item.is_empty():
-			draw_circle(c, 3.0, Color("#8C7250"))
+			ItemIcons.paint(self, ItemIcons.EMPTY_TOOL, Rect2(c - Vector2(12, 12), Vector2(24, 24)), Color.WHITE, Color(1, 1, 1, 0.75))
 			return
-		var tid := String(_item.get("id", ""))
-		if tid == RunManager.WORKSHOP_TWEEZERS:
-			var arm_l := PackedVector2Array([c + Vector2(-3, -11), c + Vector2(-7, 5), c + Vector2(-10, 10), c + Vector2(-6, 11), c + Vector2(-2, 3), c + Vector2(1, -9)])
-			var arm_r := PackedVector2Array([c + Vector2(3, -11), c + Vector2(7, 5), c + Vector2(10, 10), c + Vector2(6, 11), c + Vector2(2, 3), c + Vector2(-1, -9)])
-			draw_colored_polygon(arm_l, Color("#C0392B"))
-			draw_colored_polygon(arm_r, Color("#E2E8F0"))
-			draw_polyline(arm_l + PackedVector2Array([arm_l[0]]), Color("#080C12"), 1.5, true)
-			draw_polyline(arm_r + PackedVector2Array([arm_r[0]]), Color("#080C12"), 1.5, true)
-			draw_circle(c + Vector2(0, -10), 3.0, Color("#F9CA24"))
-			draw_circle(c + Vector2(-8, 10), 2.3, Color("#38BDF8"))
-			draw_circle(c + Vector2(8, 10), 2.3, Color("#38BDF8"))
-		else:
-			var handle := PackedVector2Array([c + Vector2(2, -11), c + Vector2(9, -7), c + Vector2(3, 1), c + Vector2(-3, -2)])
-			var blade := PackedVector2Array([c + Vector2(-6, -4), c + Vector2(4, 2), c + Vector2(-3, 11), c + Vector2(-11, 5)])
-			draw_colored_polygon(handle, Color("#FF9F43"))
-			draw_polyline(handle + PackedVector2Array([handle[0]]), Color("#080C12"), 1.6, true)
-			draw_colored_polygon(blade, Color("#E2E8F0"))
-			draw_polyline(blade + PackedVector2Array([blade[0]]), Color("#080C12"), 1.6, true)
+		ItemIcons.paint(self, String(_item.get("id", "")), Rect2(c - Vector2(17, 17), Vector2(34, 34)))
 		if _selected:
 			draw_rect(Rect2(Vector2(2, 2), size - Vector2(4, 4)), Color("#FFE600", 0.9), false, 1.8)
 
@@ -2868,18 +2863,18 @@ class _MatPadButton extends BaseButton:
 				true
 			)
 
-		# Subtle retro Stackmat ribbed grip marks near outer sides
-		var grip_col := rim_col.lerp(pad_col, 0.45)
-		for gx in [inner_rect.position.x + 8.0, inner_rect.end.x - 8.0]:
-			draw_line(Vector2(gx, inner_rect.position.y + 11.0), Vector2(gx, inner_rect.end.y - 11.0), grip_col, 1.5, true)
-
 		# 3. Crisp Retro Typography
-		var font := ThemeDB.fallback_font
+		var font := VintageTheme.PIXEL_BOLD
 		if font == null:
 			return
-		var title_size := 11 if _title.length() <= 15 else 10
+		var title_size := VintageTheme.SIZE_SMALL
 		var title_w := font.get_string_size(_title, HORIZONTAL_ALIGNMENT_CENTER, -1, title_size).x
-		var sub_size := 9
+		# Ribbed grip marks near the outer sides, unless the title needs that room
+		if title_w < inner_rect.size.x - 26.0:
+			var grip_col := rim_col.lerp(pad_col, 0.45)
+			for gx in [inner_rect.position.x + 8.0, inner_rect.end.x - 8.0]:
+				draw_line(Vector2(gx, inner_rect.position.y + 11.0), Vector2(gx, inner_rect.end.y - 11.0), grip_col, 1.5, true)
+		var sub_size := VintageTheme.SIZE_SMALL
 		var sub_w := font.get_string_size(_subtitle, HORIZONTAL_ALIGNMENT_CENTER, -1, sub_size).x
 		var center_x := inner_rect.position.x + inner_rect.size.x * 0.5
 		var cy := inner_rect.position.y + inner_rect.size.y * 0.5

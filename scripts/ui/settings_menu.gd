@@ -9,6 +9,8 @@ signal dev_give_tool_requested(tool_id: String)
 signal dev_pick_workshop_requested(tool_id: String, color_id: int)
 signal dev_cheat_action_requested(action_id: String)
 
+const SettingsManagerScript := preload("res://scripts/core/settings_manager.gd")
+
 @onready var backdrop: ColorRect = $Backdrop
 @onready var card: PanelContainer = $Center/Card
 @onready var lube_icon_slot: Control = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/LubeSection/Pad/LubeBox/HeaderRow/LubeIconSlot
@@ -27,6 +29,8 @@ signal dev_cheat_action_requested(action_id: String)
 @onready var threshold_value_label: Label = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ThresholdSection/Pad/ThresholdBox/HeaderRow/ThresholdValueLabel
 @onready var threshold_slider: HSlider = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ThresholdSection/Pad/ThresholdBox/ThresholdSlider
 
+@onready var resolution_row: HBoxContainer = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ResolutionSection/Pad/ResolutionBox/ResolutionRow
+
 @onready var pixel_value_label: Label = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/PixelationSection/Pad/PixelBox/HeaderRow/PixelValueLabel
 @onready var pixel_slider: HSlider = $Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/PixelationSection/Pad/PixelBox/PixelSlider
 
@@ -42,6 +46,7 @@ signal dev_cheat_action_requested(action_id: String)
 @onready var defaults_btn: Button = $Center/Card/Pad/VBox/FooterRow/DefaultsBtn
 @onready var close_btn: Button = $Center/Card/Pad/VBox/FooterRow/CloseBtn
 
+var _resolution_btns: Dictionary[Vector2i, Button] = {}
 var _lube_icon: _LubeBottleIcon
 var _screw_icon: _ScrewdriverIcon
 var _mini_preview: _MiniLayerPreview
@@ -57,6 +62,7 @@ func _ready() -> void:
 	z_index = 200
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	_build_resolution_buttons()
 	_build_dev_catalog()
 	_apply_styles()
 	_build_custom_icons()
@@ -65,12 +71,14 @@ func _ready() -> void:
 
 
 func _apply_styles() -> void:
+	VintageTheme.style_title_plaque($Center/Card/Pad/VBox/HeaderBox/TitleLabel as Label)
 	var card_style := VintageTheme.make_style(VintageTheme.PARCHMENT, VintageTheme.INK, 3, 16, Vector2(5, 6), 1)
 	var section_style := VintageTheme.make_style(VintageTheme.PARCHMENT_INNER, VintageTheme.INK, 3, 10, Vector2(2, 3), 1)
 	card.add_theme_stylebox_override("panel", card_style)
 	VintageTheme.attach_cartoon_frame(card, true, true, 6.5)
 
 	for path in [
+		"Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ResolutionSection",
 		"Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/LubeSection",
 		"Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/TensionSection",
 		"Center/Card/Pad/VBox/SectionsScroll/SectionsVBox/ThresholdSection",
@@ -91,6 +99,23 @@ func _apply_styles() -> void:
 
 	for tick_btn in [dry_btn, std_btn, slick_btn]:
 		_style_tick_button(tick_btn, false)
+
+
+func _build_resolution_buttons() -> void:
+	for res in SettingsManagerScript.RESOLUTIONS:
+		var btn := Button.new()
+		btn.text = "%d×%d" % [res.x, res.y]
+		btn.custom_minimum_size = Vector2(0, 38)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.add_theme_font_size_override("font_size", VintageTheme.SIZE_BODY)
+		btn.pressed.connect(func() -> void:
+			var sm := _get_sm()
+			if sm != null:
+				sm.set_resolution(res)
+		)
+		resolution_row.add_child(btn)
+		_resolution_btns[res] = btn
 
 
 func _build_custom_icons() -> void:
@@ -238,6 +263,7 @@ func _sync_from_manager() -> void:
 	var thresh := 45.0
 	var px := 1.0
 	var shake := 1.5
+	var resolution := SettingsManagerScript.RESOLUTION_DEFAULT
 	var vig_on := true
 	var dev_on := false
 	if sm != null:
@@ -246,6 +272,7 @@ func _sync_from_manager() -> void:
 		thresh = sm.drag_threshold
 		px = sm.pixelation_scale
 		shake = sm.screen_shake_scale
+		resolution = sm.resolution
 		vig_on = bool(sm.vignette_enabled)
 		dev_on = bool(sm.dev_mode_enabled)
 
@@ -282,6 +309,9 @@ func _sync_from_manager() -> void:
 	_style_preset_button(balance_btn, preset == 1, VintageTheme.COBALT)
 	_style_preset_button(loose_btn, preset == 2, VintageTheme.BRASS)
 
+	for res in _resolution_btns:
+		_style_preset_button(_resolution_btns[res], res == resolution, VintageTheme.COBALT)
+
 	if vig_on:
 		vignette_toggle_btn.text = "Вкл"
 		VintageTheme.style_button(vignette_toggle_btn, VintageTheme.EMERALD, VintageTheme.EMERALD_LIGHT, VintageTheme.INK)
@@ -301,11 +331,11 @@ func _sync_from_manager() -> void:
 
 	match preset:
 		0:
-			tension_desc_label.text = "Четкий жесткий стоп без отскока (TRANS_QUAD) • плотный ход"
+			tension_desc_label.text = "Четкий жесткий стоп без отскока • плотный ход"
 		1:
-			tension_desc_label.text = "Мягкий пружинистый доводчик (TRANS_BACK) • сбалансированный ход"
+			tension_desc_label.text = "Мягкий пружинистый доводчик • сбалансированный ход"
 		2:
-			tension_desc_label.text = "Сильный инерционный отскок (TRANS_ELASTIC) • легкое вращение"
+			tension_desc_label.text = "Сильный инерционный отскок • легкое вращение"
 
 
 func _get_sm() -> Node:
@@ -349,8 +379,8 @@ func _build_dev_catalog() -> void:
 	var cap := Label.new()
 	cap.text = "КАТАЛОГ РАЗРАБОТЧИКА (БЕСПЛАТНО)"
 	cap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cap.add_theme_font_override("font", VintageTheme.get_bold_font())
-	cap.add_theme_font_size_override("font_size", 12)
+	cap.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
+	cap.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
 	cap.add_theme_color_override("font_color", VintageTheme.INK_GOLD)
 	hdr.add_child(cap)
 
@@ -358,8 +388,8 @@ func _build_dev_catalog() -> void:
 	_dev_feedback_lbl.name = "DevFeedbackLabel"
 	_dev_feedback_lbl.text = "Кликните предмет для выдачи"
 	_dev_feedback_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_dev_feedback_lbl.add_theme_font_override("font", VintageTheme.get_bold_font())
-	_dev_feedback_lbl.add_theme_font_size_override("font_size", 11)
+	_dev_feedback_lbl.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
+	_dev_feedback_lbl.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
 	_dev_feedback_lbl.add_theme_color_override("font_color", VintageTheme.INK_MUTED)
 	hdr.add_child(_dev_feedback_lbl)
 
@@ -379,7 +409,8 @@ func _build_dev_catalog() -> void:
 		btn.text = "+ %s" % String(def.get("name", sid))
 		btn.custom_minimum_size = Vector2(0, 28)
 		btn.focus_mode = Control.FOCUS_NONE
-		btn.add_theme_font_size_override("font_size", 11)
+		btn.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
+		btn.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
 		VintageTheme.style_button(btn, r_bg, r_bg.lightened(0.14), VintageTheme.INK, Color("#FFF7E4"), 6, 2)
 		var captured_sid := sid
 		btn.pressed.connect(func() -> void:
@@ -396,10 +427,11 @@ func _build_dev_catalog() -> void:
 
 	var sc_btn := Button.new()
 	sc_btn.name = "DevTool_scraper"
-	sc_btn.text = "+ 🔧 Скребок"
+	sc_btn.text = "+ Скребок"
 	sc_btn.custom_minimum_size = Vector2(0, 28)
 	sc_btn.focus_mode = Control.FOCUS_NONE
-	sc_btn.add_theme_font_size_override("font_size", 11)
+	sc_btn.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
+	sc_btn.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
 	VintageTheme.style_button(sc_btn, VintageTheme.TERRACOTTA, VintageTheme.TERRACOTTA_LIGHT, VintageTheme.INK, Color("#FFF7E4"), 6, 2)
 	sc_btn.pressed.connect(func() -> void:
 		dev_give_tool_requested.emit(RunManager.WORKSHOP_SCRAPER)
@@ -408,10 +440,11 @@ func _build_dev_catalog() -> void:
 
 	var tw_btn := Button.new()
 	tw_btn.name = "DevTool_tweezers"
-	tw_btn.text = "+ 🧲 Магнитный пинцет"
+	tw_btn.text = "+ Магнитный пинцет"
 	tw_btn.custom_minimum_size = Vector2(0, 28)
 	tw_btn.focus_mode = Control.FOCUS_NONE
-	tw_btn.add_theme_font_size_override("font_size", 11)
+	tw_btn.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
+	tw_btn.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
 	VintageTheme.style_button(tw_btn, VintageTheme.COBALT, VintageTheme.COBALT_LIGHT, VintageTheme.INK, Color("#FFF7E4"), 6, 2)
 	tw_btn.pressed.connect(func() -> void:
 		dev_give_tool_requested.emit(RunManager.WORKSHOP_TWEEZERS)
@@ -420,10 +453,11 @@ func _build_dev_catalog() -> void:
 
 	var plate_btn := Button.new()
 	plate_btn.name = "DevPart_plate"
-	plate_btn.text = "🎨 Пластина → куб"
+	plate_btn.text = "Пластина → куб"
 	plate_btn.custom_minimum_size = Vector2(0, 28)
 	plate_btn.focus_mode = Control.FOCUS_NONE
-	plate_btn.add_theme_font_size_override("font_size", 11)
+	plate_btn.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
+	plate_btn.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
 	VintageTheme.style_button(plate_btn, Color("#244E78"), Color("#2E6396"), VintageTheme.INK, Color("#FFF7E4"), 6, 2)
 	plate_btn.pressed.connect(func() -> void:
 		var cid := _resolve_dev_color_id()
@@ -437,7 +471,8 @@ func _build_dev_catalog() -> void:
 	corner_btn.text = "🧱 Уголок 3×1 → куб"
 	corner_btn.custom_minimum_size = Vector2(0, 28)
 	corner_btn.focus_mode = Control.FOCUS_NONE
-	corner_btn.add_theme_font_size_override("font_size", 11)
+	corner_btn.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
+	corner_btn.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
 	VintageTheme.style_button(corner_btn, VintageTheme.UMBER, VintageTheme.UMBER_LIGHT, VintageTheme.INK, Color("#FFF7E4"), 6, 2)
 	corner_btn.pressed.connect(func() -> void:
 		var cid := _resolve_dev_color_id()
@@ -453,7 +488,8 @@ func _build_dev_catalog() -> void:
 
 	var c_lbl := Label.new()
 	c_lbl.text = "Цвет детали:"
-	c_lbl.add_theme_font_size_override("font_size", 11)
+	c_lbl.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
+	c_lbl.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
 	c_lbl.add_theme_color_override("font_color", VintageTheme.INK_MUTED)
 	col_row.add_child(c_lbl)
 
@@ -462,7 +498,8 @@ func _build_dev_catalog() -> void:
 	rand_btn.text = "Случ."
 	rand_btn.custom_minimum_size = Vector2(54, 24)
 	rand_btn.focus_mode = Control.FOCUS_NONE
-	rand_btn.add_theme_font_size_override("font_size", 10)
+	rand_btn.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
+	rand_btn.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
 	rand_btn.pressed.connect(func() -> void:
 		_dev_selected_color_id = -1
 		_refresh_dev_color_buttons()
@@ -476,7 +513,8 @@ func _build_dev_catalog() -> void:
 		sb.text = RunManager.get_color_display_name(cid).substr(0, 3)
 		sb.custom_minimum_size = Vector2(44, 24)
 		sb.focus_mode = Control.FOCUS_NONE
-		sb.add_theme_font_size_override("font_size", 10)
+		sb.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
+		sb.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
 		var captured_cid := cid
 		sb.pressed.connect(func() -> void:
 			_dev_selected_color_id = captured_cid
@@ -497,7 +535,7 @@ func _build_dev_catalog() -> void:
 		{"id": "coins_10", "text": "+10 монет", "bg": VintageTheme.BRASS, "fg": VintageTheme.INK_DEEP},
 		{"id": "pigments_up", "text": "+1 ур. всем Пигментам", "bg": Color("#1D5C6E"), "fg": Color("#FFF7E4")},
 		{"id": "polish_up", "text": "+1 ур. всем Полиролям", "bg": Color("#5E2D79"), "fg": Color("#FFF7E4")},
-		{"id": "instant_win", "text": "⚡ Мгновенная победа на уровне", "bg": VintageTheme.INK_CRIMSON, "fg": Color("#FFF7E4")},
+		{"id": "instant_win", "text": "Мгновенная победа на уровне", "bg": VintageTheme.INK_CRIMSON, "fg": Color("#FFF7E4")},
 	]
 	for ch: Dictionary in cheats:
 		var cb := Button.new()
@@ -506,7 +544,8 @@ func _build_dev_catalog() -> void:
 		cb.text = String(ch["text"])
 		cb.custom_minimum_size = Vector2(0, 28)
 		cb.focus_mode = Control.FOCUS_NONE
-		cb.add_theme_font_size_override("font_size", 11)
+		cb.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
+		cb.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
 		var bg: Color = ch["bg"]
 		var fg: Color = ch["fg"]
 		VintageTheme.style_button(cb, bg, bg.lightened(0.14), VintageTheme.INK, fg, 6, 2)
@@ -521,8 +560,8 @@ func _build_dev_catalog() -> void:
 func _make_dev_subcaption(txt: String) -> Label:
 	var l := Label.new()
 	l.text = txt
-	l.add_theme_font_override("font", VintageTheme.get_bold_font())
-	l.add_theme_font_size_override("font_size", 11)
+	l.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
+	l.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
 	l.add_theme_color_override("font_color", VintageTheme.INK_TEXT)
 	return l
 

@@ -1,0 +1,186 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/boss_avatar_panel.gd" id="1_boss"]
+[ext_resource type="Script" path="res://scripts/ui/fit_label.gd" id="2_fit"]
+[ext_resource type="Script" path="res://scripts/ui/bosses/scenery/scenery_painting.gd" id="3_view"]
+[ext_resource type="FontFile" path="res://fonts/craft_bold.ttf" id="px_b"]
+[ext_resource type="PackedScene" path="res://scenes/bosses/skeleton.tscn" id="b1"]
+[ext_resource type="PackedScene" path="res://scenes/bosses/mouse.tscn" id="b2"]
+[ext_resource type="PackedScene" path="res://scenes/bosses/goblin.tscn" id="b3"]
+[ext_resource type="PackedScene" path="res://scenes/bosses/ghost.tscn" id="b4"]
+[ext_resource type="PackedScene" path="res://scenes/bosses/witch.tscn" id="b5"]
+[ext_resource type="PackedScene" path="res://scenes/bosses/dragon.tscn" id="b6"]
+[ext_resource type="PackedScene" path="res://scenes/bosses/cthulhu.tscn" id="b7"]
+
+[node name="BossAvatarPanel" type="PanelContainer"]
+custom_minimum_size = Vector2(252, 0)
+offset_right = 252.0
+offset_bottom = 206.0
+script = ExtResource("1_boss")
+boss_scenes = Dictionary[int, PackedScene]({
+1: ExtResource("b1"),
+2: ExtResource("b2"),
+3: ExtResource("b3"),
+4: ExtResource("b4"),
+5: ExtResource("b5"),
+6: ExtResource("b6"),
+7: ExtResource("b7")
+})
+
+[node name="Pad" type="MarginContainer" parent="."]
+layout_mode = 2
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_top = 11
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 12
+
+[node name="VBox" type="VBoxContainer" parent="Pad"]
+layout_mode = 2
+theme_override_constants/separation = 3
+
+[node name="ArtFrame" type="Control" parent="Pad/VBox"]
+custom_minimum_size = Vector2(0, 104)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Body" type="Control" parent="Pad/VBox/ArtFrame"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="Placeholder" type="Panel" parent="Pad/VBox/ArtFrame/Body"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="Label" type="Label" parent="Pad/VBox/ArtFrame/Body/Placeholder"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme_override_colors/font_color = Color(0.13725491, 0.09019608, 0.050980393, 1)
+theme_override_fonts/font = ExtResource("px_b")
+theme_override_font_sizes/font_size = 18
+text = "[АРТ БОССА]"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="WindowView" type="TextureRect" parent="Pad/VBox/ArtFrame/Body/Placeholder"]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 3.0
+offset_top = 3.0
+offset_right = -3.0
+offset_bottom = -3.0
+mouse_filter = 2
+expand_mode = 1
+script = ExtResource("3_view")
+
+[node name="ArtTexture" type="TextureRect" parent="Pad/VBox/ArtFrame/Body"]
+z_index = 2
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -70.0
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 5
+
+[node name="NameLabel" type="Label" parent="Pad/VBox"]
+custom_minimum_size = Vector2(0, 18)
+layout_mode = 2
+theme_override_fonts/font = ExtResource("px_b")
+theme_override_font_sizes/font_size = 18
+text = "Белая грань"
+horizontal_alignment = 1
+clip_text = true
+text_overrun_behavior = 3
+script = ExtResource("2_fit")
+
+[node name="ModifierLabel" type="Label" parent="Pad/VBox"]
+layout_mode = 2
+theme_override_fonts/font = ExtResource("px_b")
+theme_override_font_sizes/font_size = 18
+text = "◐ Монохром"
+horizontal_alignment = 1
+text_overrun_behavior = 3
+
+[node name="HpBar" type="ProgressBar" parent="Pad/VBox"]
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+mouse_filter = 2
+value = 100.0
+show_percentage = false
+
+[node name="HpTrail" type="ProgressBar" parent="Pad/VBox/HpBar"]
+show_behind_parent = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+value = 100.0
+show_percentage = false
+
+[node name="PhaseMarks" type="Control" parent="Pad/VBox/HpBar"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="Phase2Mark" type="ColorRect" parent="Pad/VBox/HpBar/PhaseMarks"]
+layout_mode = 1
+anchor_bottom = 1.0
+offset_left = -1.5
+offset_right = 1.5
+mouse_filter = 2
+color = Color(0.91764706, 0.7529412, 0.36078432, 1)
+
+[node name="Phase3Mark" type="ColorRect" parent="Pad/VBox/HpBar/PhaseMarks"]
+layout_mode = 1
+anchor_bottom = 1.0
+offset_left = -1.5
+offset_right = 1.5
+mouse_filter = 2
+color = Color(0.91764706, 0.7529412, 0.36078432, 1)
+
+[node name="HpLabel" type="Label" parent="Pad/VBox/HpBar"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme_override_constants/outline_size = 4
+theme_override_fonts/font = ExtResource("px_b")
+theme_override_font_sizes/font_size = 18
+text = "HP: 100 / 100"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="DefeatStamp" type="Label" parent="Pad/VBox/ArtFrame"]
+visible = false
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -74.0
+offset_top = -18.0
+offset_right = 74.0
+offset_bottom = 18.0
+rotation = -0.16
+theme_override_colors/font_color = Color(0.70980394, 0.23921569, 0.18039216, 1)
+theme_override_fonts/font = ExtResource("px_b")
+theme_override_font_sizes/font_size = 24
+text = "ПОВЕРЖЕН"
+horizontal_alignment = 1
+vertical_alignment = 1

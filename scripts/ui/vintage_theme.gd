@@ -27,39 +27,13 @@ const MULT_WINE_HEX := "#CC4812"
 const MULT_CREAM_OUTLINE := Color("#FAF0D2")
 const MULT_OUTLINE_HEX := "#F8E5B8"
 
-static var _semibold_font: SystemFont = null
-static var _bold_font: SystemFont = null
-static var _cartoon_num_font: SystemFont = null
+## One pixel typeface. Its pixels land exactly on screen pixels in Full HD at these three sizes.
+const PIXEL := preload("res://fonts/craft.ttf")
+const PIXEL_BOLD := preload("res://fonts/craft_bold.ttf")
+const SIZE_SMALL := 12
+const SIZE_BODY := 18
+const SIZE_TITLE := 24
 
-
-static func get_semibold_font() -> Font:
-	if _semibold_font == null:
-		var f := SystemFont.new()
-		f.font_names = PackedStringArray(["Segoe UI", "Trebuchet MS", "Arial", "Sans-Serif"])
-		f.font_weight = 600
-		f.hinting = TextServer.HINTING_LIGHT
-		_semibold_font = f
-	return _semibold_font
-
-
-static func get_bold_font() -> Font:
-	if _bold_font == null:
-		var f := SystemFont.new()
-		f.font_names = PackedStringArray(["Segoe UI", "Trebuchet MS", "Arial", "Sans-Serif"])
-		f.font_weight = 700
-		f.hinting = TextServer.HINTING_LIGHT
-		_bold_font = f
-	return _bold_font
-
-
-static func get_cartoon_number_font() -> Font:
-	if _cartoon_num_font == null:
-		var f := SystemFont.new()
-		f.font_names = PackedStringArray(["Segoe UI Black", "Arial Black", "Franklin Gothic Heavy", "Arial Rounded MT Bold", "Trebuchet MS", "Sans-Serif"])
-		f.font_weight = 900
-		f.hinting = TextServer.HINTING_LIGHT
-		_cartoon_num_font = f
-	return _cartoon_num_font
 const INK_GOLD := Color("#8A5000")
 const INK_EMERALD := Color("#17633B")
 const INK_TEAL := Color("#155E63")
@@ -107,7 +81,7 @@ static func make_style(
 static func style_chip_label(lbl: Label, on_dark_bg: bool = false, _outline_sz: int = 0) -> void:
 	if lbl == null:
 		return
-	lbl.add_theme_font_override("font", get_cartoon_number_font())
+	lbl.add_theme_font_override("font", PIXEL_BOLD)
 	lbl.remove_theme_color_override("font_outline_color")
 	lbl.add_theme_constant_override("outline_size", 0)
 	if on_dark_bg:
@@ -125,7 +99,7 @@ static func style_chip_label(lbl: Label, on_dark_bg: bool = false, _outline_sz: 
 static func style_mult_label(lbl: Label, on_dark_bg: bool = false, _outline_sz: int = 0) -> void:
 	if lbl == null:
 		return
-	lbl.add_theme_font_override("font", get_cartoon_number_font())
+	lbl.add_theme_font_override("font", PIXEL_BOLD)
 	lbl.remove_theme_color_override("font_outline_color")
 	lbl.add_theme_constant_override("outline_size", 0)
 	if on_dark_bg:
@@ -153,6 +127,31 @@ static func attach_cartoon_frame(panel: Control, add_inner_line: bool = true, ad
 	deco.set_anchors_preset(Control.PRESET_FULL_RECT)
 	panel.add_child(deco)
 	panel.resized.connect(deco.queue_redraw)
+
+
+## The wooden signboard from the shop, for any screen title.
+static func style_title_plaque(lbl: Label, wood: Color = Color("#3C2415"), font_size: int = SIZE_TITLE) -> void:
+	var board := make_style(wood, INK, 3, 10, Vector2(2, 3), 1)
+	board.content_margin_left = 24.0
+	board.content_margin_right = 24.0
+	board.content_margin_top = 8.0
+	board.content_margin_bottom = 6.0
+	lbl.add_theme_stylebox_override("normal", board)
+	lbl.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	lbl.add_theme_font_override("font", PIXEL_BOLD)
+	lbl.add_theme_font_size_override("font_size", font_size)
+	lbl.add_theme_color_override("font_color", Color("#FCE6A8"))
+	lbl.add_theme_color_override("font_shadow_color", INK)
+	lbl.add_theme_constant_override("shadow_offset_x", 1)
+	lbl.add_theme_constant_override("shadow_offset_y", 2)
+	attach_cartoon_frame(lbl, true, true, 3.5)
+
+
+## Ink outline for a plain colour swatch, so a white boss is visible on parchment.
+static func outline_swatch(swatch: ColorRect) -> void:
+	swatch.draw.connect(func() -> void:
+		swatch.draw_rect(Rect2(Vector2.ZERO, swatch.size), INK, false, 2.0)
+	)
 
 
 class _VintageFrameOverlay extends Control:
@@ -221,9 +220,18 @@ static func style_button(
 	btn.add_theme_color_override("font_color", text_col)
 	btn.add_theme_color_override("font_hover_color", text_col)
 	btn.add_theme_color_override("font_pressed_color", text_col)
-	btn.add_theme_stylebox_override("normal", make_style(bg, border, border_w, radius, Vector2(3, 3), 1))
-	btn.add_theme_stylebox_override("hover", make_style(hover, INK, border_w, radius, Vector2(4, 4), 1))
-	btn.add_theme_stylebox_override("pressed", make_style(bg.darkened(0.16), INK, border_w, radius, Vector2(1, 1), 1))
+	if not btn.has_theme_font_override("font"):
+		btn.add_theme_font_override("font", PIXEL_BOLD)
+	var states := {
+		"normal": make_style(bg, border, border_w, radius, Vector2(3, 3), 1),
+		"hover": make_style(hover, INK, border_w, radius, Vector2(4, 4), 1),
+		"pressed": make_style(bg.darkened(0.16), INK, border_w, radius, Vector2(1, 1), 1),
+	}
+	for state: String in states:
+		var sb: StyleBoxFlat = states[state]
+		sb.content_margin_left = 11.0
+		sb.content_margin_right = 11.0
+		btn.add_theme_stylebox_override(state, sb)
 	attach_rubber_hose(btn)
 
 

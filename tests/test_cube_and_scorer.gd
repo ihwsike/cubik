@@ -550,7 +550,7 @@ func test_boss_avatar_panel_hp_follows_score() -> void:
 	rm.set_stage_modifier_for_test(2, RunManager.MOD_MONOCHROME)
 	panel.update_from_run(rm, 0, 1000)
 	assert_true(panel.visible)
-	assert_eq(panel.name_label.text, "Жёлтая грань")
+	assert_eq(panel.name_label.text, "Мышь")
 	assert_contains(panel.modifier_label.text, "Монохром")
 	assert_eq(panel.hp_label.text, "HP: 1000 / 1000")
 	assert_false(panel.phase_marks.visible)
@@ -696,19 +696,337 @@ func test_paper_fold_collapses_to_title_and_back() -> void:
 
 func test_wanted_posters_make_room_for_a_boss() -> void:
 	var posters: WantedPosters = track(WantedPosters.new())
-	for texture in posters._textures:
-		assert_true(texture != null)
-	assert_eq(posters._textures.size(), RunManager.BOSSES.size())
-	posters.show_stage(2, false)
+	var rm := RunManager.new()
+	for id: String in RunManager.BOSS_ROSTER:
+		assert_true(load("res://art/posters/%s.svg" % id) != null)
+	rm.current_stage = 2
+	posters.show_run(rm)
+	assert_eq(posters._textures.size(), RunManager.MAX_MAIN_STAGE)
 	posters.make_room_for(20)
 	var full := posters.custom_minimum_size.y
-	posters.show_stage(2, true)
+	rm.current_level_in_stage = 4
+	posters.show_run(rm)
 	posters.make_room_for(4)
 	assert_true(posters.custom_minimum_size.y > 0.0 and posters.custom_minimum_size.y < full)
 	posters.make_room_for(20)
 	assert_eq(posters.custom_minimum_size.y, 0.0)
-	posters.show_stage(2, true)
+	posters.show_run(rm)
 	assert_eq(posters.custom_minimum_size.y, 0.0, "A refresh must keep the room for a long note")
+
+
+func test_chapter_keeps_its_order_and_endless_mode_shuffles() -> void:
+	var rng := RandomNumberGenerator.new()
+	var rm := RunManager.new()
+	var finals := RunManager.get_final_bosses()
+	var orders := {}
+	for seed_nr in range(20):
+		rng.seed = 400 + seed_nr
+		rm.reset_run(rng)
+		for stage in range(1, 8):
+			assert_eq(rm.get_stage_boss_id(stage), RunManager.CHAPTERS[0][stage - 1])
+		rm.enter_endless_mode()
+		var met: Array[String] = []
+		for stage in range(8, 8 + 3 * 7):
+			var id := rm.get_stage_boss_id(stage)
+			if stage % 7 == 0:
+				assert_true(id in finals, "Every seventh boss is a final one")
+			else:
+				assert_false(id in finals)
+				met.append(id)
+			var own := String(RunManager.BOSS_ROSTER[id].get("modifier", ""))
+			if own != "":
+				assert_eq(rm.get_stage_modifier_id(stage), own)
+			else:
+				assert_true(rm.get_stage_modifier_id(stage) in RunManager.ALL_BOSS_MODIFIERS)
+		var ordinary := RunManager.BOSS_ROSTER.size() - finals.size()
+		var first_round := {}
+		for id in met.slice(0, ordinary):
+			first_round[id] = true
+		assert_eq(first_round.size(), ordinary, "Nobody comes twice before everybody has come")
+		orders[" ".join(met)] = true
+	assert_true(orders.size() > 15, "The order must differ from run to run")
+
+
+func test_clock_frost_and_armour() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	# Armour: a weak move does nothing, a strong one works in full
+	var rm := _boss_fight("black_knight", 6)
+	var weak := {"total_chips": 99, "total_mult": 1.0, "total_score": 99}
+	BossTricks.apply_to_score(weak, rm, 1000)
+	assert_eq(weak["total_score"], 0)
+	assert_eq(weak["blocked_score"], 99)
+	var strong := {"total_chips": 100, "total_mult": 1.0, "total_score": 100}
+	BossTricks.apply_to_score(strong, rm, 1000)
+	assert_eq(strong["total_score"], 100)
+	assert_eq(BossTricks.armor_of(1001), 101)
+
+	# Frost: one more layer after every move; the ice blocks its own layer only and turns with the cube
+	rm = _boss_fight("ice_queen", 6)
+	var cube := CubeLogic.new()
+	BossTricks.begin_level(cube, rm, rng)
+	for count in range(1, 5):
+		var trick := BossTricks.after_move(cube, rm, rng, {})
+		assert_eq(trick["kind"], "frost")
+		assert_eq(cube.frozen_layers.count(true), count)
+		assert_true(cube.is_layer_move_blocked(trick["frozen"]))
+	cube.clear_ice()
+	cube.frozen_layers[CubeLogic.Face.F] = true
+	assert_true(cube.is_layer_move_blocked(CubeLogic.Face.F))
+	assert_false(cube.is_layer_move_blocked(CubeLogic.Face.U))
+	assert_false(cube.is_slice_move_blocked(CubeLogic.Slice.S))
+	assert_true(cube.clone().frozen_layers[CubeLogic.Face.F])
+	cube.rotate_cube_x(true)
+	assert_true(cube.frozen_layers[CubeLogic.Face.U] and not cube.frozen_layers[CubeLogic.Face.F])
+	# A line across the frozen layer breaks it, a line elsewhere does not
+	cube.clear_ice()
+	cube.frozen_layers[CubeLogic.Face.L] = true
+	var elsewhere := {"major_patterns": [{"face": CubeLogic.Face.R, "cells": [0, 1, 2]}]}
+	assert_true((BossTricks.after_move(cube, rm, rng, elsewhere)["thawed"] as Array).is_empty())
+	assert_true(cube.frozen_layers[CubeLogic.Face.L])
+	var across := {"major_patterns": [{"face": CubeLogic.Face.U, "cells": [3, 4, 5]}]}
+	var broken := BossTricks.after_move(cube, rm, rng, across)
+	assert_true(CubeLogic.Face.L in broken["thawed"])
+	assert_false(cube.frozen_layers[CubeLogic.Face.L])
+	BossTricks.begin_level(cube, rm, rng)
+	assert_eq(cube.frozen_layers.count(true), 0)
+
+
+func _boss_fight(boss_id: String, stage: int) -> RunManager:
+	var rm := RunManager.new()
+	rm.set_stage_boss_for_test(stage, boss_id)
+	rm.current_stage = stage
+	rm.current_level_in_stage = 4
+	return rm
+
+
+func test_raccoon_steals_every_second_move_and_gives_back() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var rm := _boss_fight("raccoon", 2)
+	var cube := CubeLogic.new()
+	cube.set_cell_sticker(CubeLogic.Face.F, 3, StickerManager.make_sticker_item("rook"))
+	rm.coins = 7
+	BossTricks.begin_level(cube, rm, rng)
+	assert_true(BossTricks.after_move(cube, rm, rng).is_empty())
+	assert_eq(BossTricks.after_move(cube, rm, rng)["kind"], "steal")
+	assert_false(cube.has_any_cell_sticker())
+	assert_true(BossTricks.after_move(cube, rm, rng).is_empty())
+	assert_eq(BossTricks.after_move(cube, rm, rng)["kind"], "steal_coin")
+	assert_eq(rm.coins, 6)
+	# His place is taken by another sticker, so the stolen one goes next to it
+	cube.set_cell_sticker(CubeLogic.Face.F, 3, StickerManager.make_sticker_item("bishop"))
+	assert_eq(BossTricks.give_back(cube, rm), 2)
+	assert_eq(rm.coins, 7)
+	assert_eq(String(cube.get_cell_sticker(CubeLogic.Face.F, 3)["id"]), "bishop")
+	assert_eq(String(cube.get_cell_sticker(CubeLogic.Face.F, 4)["id"]), "rook")
+	assert_eq(BossTricks.give_back(cube, rm), 0)
+	# A thief has nothing to take from a poor player
+	rm.coins = 0
+	BossTricks.begin_level(cube, rm, rng)
+	BossTricks.after_move(CubeLogic.new(), rm, rng)
+	assert_true(BossTricks.after_move(CubeLogic.new(), rm, rng).is_empty())
+
+
+func test_imp_deal_gets_worse_in_three_phases() -> void:
+	var rm := _boss_fight("imp", 3)
+	var cube := CubeLogic.new()
+	var rng := RandomNumberGenerator.new()
+	BossTricks.begin_level(cube, rm, rng)
+	cube.set_cell_sticker(CubeLogic.Face.F, 3, StickerManager.make_sticker_item("rook"))
+	rm.coins = 5
+	for step: Array in [[0.0, 450, false], [0.34, 300, true], [0.67, 150, false]]:
+		rm.boss_progress = step[0]
+		var eval := {"total_chips": 100, "total_mult": 3.0, "total_score": 300}
+		BossTricks.apply_to_score(eval, rm)
+		assert_eq(eval["total_score"], step[1])
+		assert_eq(BossTricks.after_move(cube, rm, rng).get("kind", "") == "burn", step[2])
+	# Only stickers burn, and they come back
+	rm.boss_progress = 0.5
+	assert_true(BossTricks.after_move(cube, rm, rng).is_empty())
+	assert_eq(rm.coins, 5)
+	assert_eq(BossTricks.give_back(cube, rm), 1)
+	assert_true(cube.has_cell_sticker(CubeLogic.Face.F, 3))
+
+
+func test_mummy_wraps_cells_until_their_face_turns() -> void:
+	var rm := _boss_fight("mummy", 3)
+	var cube := CubeLogic.new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2
+	BossTricks.begin_level(cube, rm, rng)
+	assert_eq(cube.wrapped_cells.count(true), 1)
+	for move in range(9):
+		BossTricks.after_move(cube, rm, rng)
+	assert_eq(cube.wrapped_cells.count(true), BossTricks.MAX_WRAPS)
+	cube.clear_wraps()
+	var full := int(Scorer.evaluate(cube, rm)["total_score"])
+	cube.wrapped_cells[CubeLogic.Face.F * 9] = true
+	assert_true(int(Scorer.evaluate(cube, rm)["total_score"]) < full)
+	assert_true(cube.clone().wrapped_cells[CubeLogic.Face.F * 9])
+	# It travels with its cell and falls off only when its own face turns
+	cube.rotate_layer(CubeLogic.Face.U, true)
+	assert_eq(cube.wrapped_cells.count(true), 1)
+	assert_true(cube.wrapped_cells[CubeLogic.Face.L * 9])
+	assert_eq(BossTricks.unwrap(cube, CubeLogic.Face.F), 0)
+	assert_eq(BossTricks.unwrap(cube, CubeLogic.Face.L), 1)
+	assert_eq(cube.wrapped_cells.count(true), 0)
+	for turn in range(4):
+		cube.wrapped_cells[turn * 11] = true
+	for turn in range(4):
+		cube.rotate_cube_x(true)
+		cube.rotate_slice(CubeLogic.Slice.E, true)
+	assert_eq(cube.wrapped_cells.count(true), 4)
+
+
+func test_scarecrow_crows_mute_cells_and_fly() -> void:
+	var rm := _boss_fight("scarecrow", 3)
+	var cube := CubeLogic.new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2
+	BossTricks.begin_level(cube, rm, rng)
+	assert_eq(rm.crow_cells.size(), 3)
+	for p: Dictionary in Scorer.evaluate(cube, rm)["patterns"]:
+		assert_true(p["type"] != "full_face", "A crow sits on every visible face")
+		for i: int in p["cells"]:
+			assert_false(Vector2i(int(p["face"]), i) in rm.crow_cells)
+	var spot := rm.crow_cells[0]
+	cube.set_cell_sticker(spot.x, spot.y, StickerManager.make_sticker_item("rook"))
+	assert_true((Scorer.evaluate(cube, rm)["sticker_bonuses"] as Array).is_empty())
+	var before := rm.crow_cells.duplicate()
+	assert_eq(BossTricks.after_move(cube, rm, rng)["kind"], "crows")
+	assert_true(rm.crow_cells != before)
+
+
+func test_gorgon_halves_the_face_she_looks_at() -> void:
+	var rm := _boss_fight("gorgon", 3)
+	var cube := CubeLogic.new()
+	var rng := RandomNumberGenerator.new()
+	BossTricks.begin_level(cube, rm, rng)
+	for move in range(6):
+		var face := rm.gazed_face
+		assert_true(face in CubeLogic.VISIBLE_FACES)
+		var eval := Scorer.evaluate(cube, rm)
+		BossTricks.apply_to_score(eval, rm)
+		assert_eq(eval["total_chips"], 375) # 150 + 150 + 75
+		assert_eq(eval["total_mult"], 18.5) # 1 + 7 + 7 + 3.5
+		assert_eq(eval["total_score"], roundi(375 * 18.5))
+		assert_eq(BossTricks.after_move(cube, rm, rng)["kind"], "gaze")
+		assert_true(rm.gazed_face != face)
+
+
+func test_jester_turns_every_second_move_round() -> void:
+	var rm := _boss_fight("jester", 3)
+	var cube := CubeLogic.new()
+	BossTricks.begin_level(cube, rm, RandomNumberGenerator.new())
+	var seen: Array[bool] = []
+	for move in range(4):
+		seen.append(BossTricks.is_mirror_turn(rm))
+		BossTricks.after_move(cube, rm, RandomNumberGenerator.new())
+	assert_eq(seen, [false, true, false, true] as Array[bool])
+
+
+func test_mermaid_sings_only_what_one_turn_can_make() -> void:
+	var rm := _boss_fight("mermaid", 3)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4
+	for round_number in range(8):
+		var cube := CubeLogic.new()
+		cube.scramble(12, rng)
+		BossTricks.begin_level(cube, rm, rng)
+		var answers := 0
+		var wrong := 0
+		for face in range(6):
+			for clockwise: bool in [true, false]:
+				var trial := cube.clone()
+				trial.rotate_layer(face, clockwise)
+				var eval := Scorer.evaluate(trial, rm)
+				var mult: float = eval["total_mult"]
+				var is_sung: bool = (eval["major_patterns"] as Array).any(func(p: Dictionary) -> bool: return p["type"] == rm.song)
+				BossTricks.apply_to_score(eval, rm)
+				if int(eval["total_chips"]) > 0:
+					assert_eq(eval["total_mult"], Scorer._round_tenth(mult * (1.5 if is_sung else 0.5)))
+				answers += int(is_sung)
+				wrong += int(not is_sung)
+		assert_true(BossTricks.SONG_NAMES.has(rm.song))
+		assert_true(answers + wrong == 12)
+
+
+func test_archangel_heals_from_weak_moves() -> void:
+	var rm := _boss_fight("archangel", 3)
+	BossTricks.begin_level(CubeLogic.new(), rm, RandomNumberGenerator.new())
+	for step: Array in [[0.0, 60], [0.34, 90], [0.7, 120]]:
+		rm.boss_progress = step[0]
+		assert_eq(BossTricks.bar_of(rm.boss_progress, 1000), step[1])
+		var weak := {"total_chips": 1, "total_mult": 1.0, "total_score": int(step[1]) - 1}
+		BossTricks.apply_to_score(weak, rm, 1000)
+		assert_eq(weak["total_score"], 0)
+		assert_eq(weak["healed"], int(step[1]) - 1)
+		var strong := {"total_chips": 1, "total_mult": 1.0, "total_score": int(step[1])}
+		BossTricks.apply_to_score(strong, rm, 1000)
+		assert_eq(strong["total_score"], step[1])
+		assert_false(strong.has("healed"))
+	var empty := {"total_chips": 0, "total_mult": 1.0, "total_score": 0}
+	BossTricks.apply_to_score(empty, rm, 1000)
+	assert_false(empty.has("healed"))
+
+
+func test_werewolf_eats_the_best_combination() -> void:
+	var rm := _boss_fight("werewolf", 4)
+	var cube := CubeLogic.new() # three full faces
+	BossTricks.begin_level(cube, rm, RandomNumberGenerator.new())
+	var before := Scorer.evaluate(cube, rm)
+	var calm := Scorer.evaluate(cube, rm)
+	BossTricks.apply_to_score(calm, rm)
+	assert_eq(calm["total_score"], before["total_score"])
+	rm.boss_turn = 1
+	var moon := Scorer.evaluate(cube, rm)
+	BossTricks.apply_to_score(moon, rm)
+	assert_eq((moon["major_patterns"] as Array).size(), (before["major_patterns"] as Array).size() - 1)
+	assert_eq(moon["total_chips"], int(before["total_chips"]) - int(moon["devoured"]["chips"]))
+	assert_eq(moon["total_score"], int(round(float(moon["total_chips"]) * float(moon["total_mult"]))))
+	assert_false((moon["highlighted_by_face"] as Dictionary).has(int(moon["devoured"]["face"])))
+	# Nothing to eat: nothing happens
+	var empty := {"patterns": [], "major_patterns": [], "pair_patterns": [], "total_chips": 0, "total_mult": 1.0, "total_score": 0}
+	BossTricks.apply_to_score(empty, rm)
+	assert_false(empty.has("devoured"))
+
+
+func test_magician_swaps_the_marked_cells() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 12
+	var rm := _boss_fight("magician", 3)
+	var cube := CubeLogic.new()
+	cube.scramble(20, rng)
+	BossTricks.begin_level(cube, rm, rng)
+	for round_nr in range(20):
+		var plan := rm.swap_plan.duplicate(true)
+		assert_eq(plan.size(), 2)
+		assert_ne(plan[0]["face"], plan[1]["face"])
+		var before := cube.clone()
+		assert_eq(BossTricks.after_move(cube, rm, rng)["kind"], "swap")
+		for pair: Dictionary in plan:
+			assert_true(int(pair["a"]) != 4 and int(pair["b"]) != 4, "The centre names the face")
+			assert_eq(cube.get_cell(pair["face"], pair["a"]), before.get_cell(pair["face"], pair["b"]))
+			assert_eq(cube.get_cell(pair["face"], pair["b"]), before.get_cell(pair["face"], pair["a"]))
+
+
+func test_vampiress_drinks_a_new_colour_every_two_moves() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8
+	var rm := _boss_fight("vampiress", 4)
+	var cube := CubeLogic.new()
+	BossTricks.begin_level(cube, rm, rng)
+	var colour := rm.get_debuffed_color()
+	assert_true(colour in RunManager.COLOR_ORDER)
+	for round_nr in range(6):
+		assert_true(BossTricks.after_move(cube, rm, rng).is_empty())
+		assert_eq(rm.get_debuffed_color(), colour)
+		assert_eq(BossTricks.after_move(cube, rm, rng)["kind"], "drain")
+		assert_ne(rm.get_debuffed_color(), colour)
+		colour = rm.get_debuffed_color()
+	rm.current_level_in_stage = 1
+	assert_eq(rm.get_debuffed_color(), -1)
 
 
 func test_run_manager_progression_and_endless() -> void:
@@ -743,12 +1061,12 @@ func test_run_manager_progression_and_endless() -> void:
 	assert_eq(rm.get_level_name(), "Ребро III")
 	assert_false(rm.advance_level())
 	assert_true(rm.is_boss_level())
-	assert_eq(rm.get_level_name(), "Грань: Белая грань")
-	assert_eq(rm.get_hud_level_text(), "БОСС: Белая грань")
+	assert_eq(rm.get_level_name(), "Босс: Скелет")
+	assert_eq(rm.get_hud_level_text(), "БОСС: Скелет")
 	assert_true(rm.advance_level())
 	assert_eq(rm.current_stage, 2)
 	assert_eq(rm.current_level_in_stage, 1)
-	assert_eq(rm.get_boss_info()["name"], "Жёлтая грань")
+	assert_eq(rm.get_boss_info()["name"], "Мышь")
 
 	# Verify all 7 bosses metadata & Stage 7 reveal on boss fight
 	var expected_colors := ["#F5F5F5", "#FFD600", "#00E676", "#2979FF", "#FF9100", "#FF1744", "#7C4DFF"]
@@ -1353,7 +1671,7 @@ func test_boss_modifier_generator_tiers_and_uniqueness() -> void:
 				assert_false(RunManager.TIER2_MODIFIERS.has(mid))
 			else:
 				assert_true(tier == 1 or tier == 2)
-				if tier == 2:
+				if RunManager.TIER2_MODIFIERS.has(mid):
 					seen_tier2_late[mid] = true
 
 		# Exactly 6 unique modifiers assigned across stages 1..6; stage 7 has none

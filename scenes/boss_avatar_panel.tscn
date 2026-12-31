@@ -11,20 +11,48 @@
 [ext_resource type="PackedScene" path="res://scenes/bosses/witch.tscn" id="b5"]
 [ext_resource type="PackedScene" path="res://scenes/bosses/dragon.tscn" id="b6"]
 [ext_resource type="PackedScene" path="res://scenes/bosses/cthulhu.tscn" id="b7"]
+[ext_resource type="PackedScene" path="res://scenes/bosses/raccoon.tscn" id="n_raccoon"]
+[ext_resource type="PackedScene" path="res://scenes/bosses/imp.tscn" id="n_imp"]
+[ext_resource type="PackedScene" path="res://scenes/bosses/magician.tscn" id="n_magician"]
+[ext_resource type="PackedScene" path="res://scenes/bosses/werewolf.tscn" id="n_werewolf"]
+[ext_resource type="PackedScene" path="res://scenes/bosses/vampiress.tscn" id="n_vampiress"]
+[ext_resource type="PackedScene" path="res://scenes/bosses/clockmaker.tscn" id="n_clockmaker"]
+[ext_resource type="PackedScene" path="res://scenes/bosses/ice_queen.tscn" id="n_ice_queen"]
+[ext_resource type="PackedScene" path="res://scenes/bosses/black_knight.tscn" id="n_black_knight"]
+[ext_resource type="PackedScene" path="res://scenes/bosses/mummy.tscn" id="n_mummy"]
+[ext_resource type="PackedScene" path="res://scenes/bosses/gorgon.tscn" id="n_gorgon"]
+[ext_resource type="PackedScene" path="res://scenes/bosses/scarecrow.tscn" id="n_scarecrow"]
+[ext_resource type="PackedScene" path="res://scenes/bosses/jester.tscn" id="n_jester"]
+[ext_resource type="PackedScene" path="res://scenes/bosses/mermaid.tscn" id="n_mermaid"]
+[ext_resource type="PackedScene" path="res://scenes/bosses/archangel.tscn" id="n_archangel"]
 
 [node name="BossAvatarPanel" type="PanelContainer"]
 custom_minimum_size = Vector2(252, 0)
 offset_right = 252.0
 offset_bottom = 206.0
 script = ExtResource("1_boss")
-boss_scenes = Dictionary[int, PackedScene]({
-1: ExtResource("b1"),
-2: ExtResource("b2"),
-3: ExtResource("b3"),
-4: ExtResource("b4"),
-5: ExtResource("b5"),
-6: ExtResource("b6"),
-7: ExtResource("b7")
+boss_scenes = Dictionary[String, PackedScene]({
+"skeleton": ExtResource("b1"),
+"mouse": ExtResource("b2"),
+"goblin": ExtResource("b3"),
+"ghost": ExtResource("b4"),
+"witch": ExtResource("b5"),
+"dragon": ExtResource("b6"),
+"cthulhu": ExtResource("b7"),
+"raccoon": ExtResource("n_raccoon"),
+"imp": ExtResource("n_imp"),
+"magician": ExtResource("n_magician"),
+"werewolf": ExtResource("n_werewolf"),
+"vampiress": ExtResource("n_vampiress"),
+"clockmaker": ExtResource("n_clockmaker"),
+"ice_queen": ExtResource("n_ice_queen"),
+"black_knight": ExtResource("n_black_knight"),
+"mummy": ExtResource("n_mummy"),
+"gorgon": ExtResource("n_gorgon"),
+"scarecrow": ExtResource("n_scarecrow"),
+"jester": ExtResource("n_jester"),
+"mermaid": ExtResource("n_mermaid"),
+"archangel": ExtResource("n_archangel")
 })
 
 [node name="Pad" type="MarginContainer" parent="."]

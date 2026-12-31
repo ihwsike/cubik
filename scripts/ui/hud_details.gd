@@ -123,3 +123,54 @@ class MoveStones extends Control:
 			draw_circle(c, 3.9, VintageTheme.INK, true, -1.0, true)
 			var color := VintageTheme.TERRACOTTA_LIGHT if _left <= 1 else VintageTheme.COBALT_LIGHT
 			draw_circle(c, 2.4, color if is_left else Color("#C9B48C"), true, -1.0, true)
+
+
+## A pocket watch that counts the seconds of a move. The last five are red and make it tremble.
+class TurnClock extends Control:
+	const HURRY := 5.0
+
+	var _left := 1.0
+	var _total := 1.0
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(72, 84)
+		size = custom_minimum_size
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		visible = false
+
+	func show_time(left: float, total: float) -> void:
+		_left = left
+		_total = total
+		queue_redraw()
+
+	func _draw() -> void:
+		var is_late := _left <= HURRY
+		var c := Vector2(36, 48)
+		if is_late:
+			c += Vector2(sin(_left * 47.0), cos(_left * 39.0)) * 1.6
+		draw_circle(c + Vector2(3, 5), 33.0, Color(VintageTheme.INK, 0.55), true, -1.0, true)
+		draw_arc(c + Vector2(0, -38), 6.5, 0.0, TAU, 20, VintageTheme.INK, 7.0, true)
+		draw_arc(c + Vector2(0, -38), 6.5, 0.0, TAU, 20, VintageTheme.BRASS, 3.0, true)
+		draw_circle(c, 33.0, VintageTheme.INK, true, -1.0, true)
+		draw_circle(c, 30.0, VintageTheme.BRASS, true, -1.0, true)
+		draw_circle(c, 25.5, VintageTheme.INK, true, -1.0, true)
+		draw_circle(c, 24.0, Color("#FBF3DB"), true, -1.0, true)
+		# The rest of the time is a coloured slice that melts away
+		var share := clampf(_left / _total, 0.0, 1.0)
+		if share > 0.005:
+			var slice := PackedVector2Array([c])
+			var steps := maxi(2, ceili(40.0 * share))
+			for i in range(steps + 1):
+				slice.append(c + Vector2.UP.rotated(-TAU * share * (1.0 - float(i) / steps)) * 24.0)
+			if share < 0.995:
+				draw_colored_polygon(slice, Color("#E2604E") if is_late else Color("#7FC9B4"))
+			else:
+				draw_circle(c, 24.0, Color("#7FC9B4"), true, -1.0, true)
+		for i in range(12):
+			var d := Vector2.from_angle(TAU * i / 12.0)
+			draw_line(c + d * 23.0, c + d * (18.0 if i % 3 == 0 else 20.5), VintageTheme.INK, 2.0, true)
+		draw_circle(c, 14.5, Color("#FBF3DB"), true, -1.0, true)
+		draw_arc(c, 14.5, 0.0, TAU, 28, VintageTheme.INK, 1.8, true)
+		var text := str(ceili(maxf(0.0, _left)))
+		var width := VintageTheme.PIXEL_BOLD.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, VintageTheme.SIZE_BODY).x
+		draw_string(VintageTheme.PIXEL_BOLD, c + Vector2(-width * 0.5, 7), text, HORIZONTAL_ALIGNMENT_LEFT, -1, VintageTheme.SIZE_BODY, VintageTheme.INK_CRIMSON if is_late else VintageTheme.INK)

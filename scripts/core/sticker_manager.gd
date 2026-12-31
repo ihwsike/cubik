@@ -462,7 +462,7 @@ static func _count_active_cells(face: int, indices: Array, cube: CubeLogic, run_
 		return indices.size()
 	var cnt := 0
 	for i in indices:
-		if not run_mgr.is_cell_debuffed(cube.get_cell(face, int(i))):
+		if not run_mgr.is_cell_debuffed(cube.get_cell(face, int(i))) and not BossTricks.is_cell_covered(cube, run_mgr, face, int(i)):
 			cnt += 1
 	return cnt
 
@@ -525,7 +525,7 @@ static func evaluate_visible_bonuses(cube: CubeLogic, run_mgr: RunManager = null
 			var st: Dictionary = cube.get_cell_sticker(face, idx)
 			if st.is_empty():
 				continue
-			if run_mgr != null and run_mgr.is_cell_debuffed(cube.get_cell(face, idx)):
+			if run_mgr != null and (run_mgr.is_cell_debuffed(cube.get_cell(face, idx)) or BossTricks.is_cell_covered(cube, run_mgr, face, idx)):
 				continue
 
 			var sid := String(st.get("id", ""))
@@ -670,7 +670,7 @@ static func tick_turn_end(cube: CubeLogic, run_mgr: RunManager = null) -> Dictio
 			var sid := String(st.get("id", ""))
 			if is_sticker_permanent(st):
 				continue
-			if run_mgr != null and run_mgr.is_cell_debuffed(cube.get_cell(face, idx)):
+			if run_mgr != null and (run_mgr.is_cell_debuffed(cube.get_cell(face, idx)) or BossTricks.is_cell_covered(cube, run_mgr, face, idx)):
 				suppressed.append({"face": face, "index": idx, "id": sid})
 				continue
 

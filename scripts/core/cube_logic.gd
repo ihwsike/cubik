@@ -125,7 +125,11 @@ var cells: PackedInt32Array = PackedInt32Array()
 var cell_stickers: Array[Dictionary] = []
 var cell_chip_bonuses: PackedInt32Array = PackedInt32Array()
 var jammed_cells: Array[bool] = []
+## Cells under a bandage give nothing. They travel with the cube like jams do.
+var wrapped_cells: Array[bool] = []
 var locked_faces: Array[bool] = [false, false, false, false, false, false]
+## Layers covered with ice: they cannot be turned, everything else can.
+var frozen_layers: Array[bool] = [false, false, false, false, false, false]
 
 
 func _init() -> void:
@@ -146,11 +150,22 @@ func reset_solved() -> void:
 			cell_stickers[base + i] = {}
 			cell_chip_bonuses[base + i] = 0
 			jammed_cells[base + i] = false
+	clear_wraps()
 	clear_locks()
+	clear_ice()
+
+
+func clear_wraps() -> void:
+	wrapped_cells.resize(TOTAL_CELLS)
+	wrapped_cells.fill(false)
 
 
 func clear_locks() -> void:
 	locked_faces = [false, false, false, false, false, false]
+
+
+func clear_ice() -> void:
+	frozen_layers = [false, false, false, false, false, false]
 
 
 func clear_jammed_cells() -> void:
@@ -221,7 +236,9 @@ func clone() -> CubeLogic:
 		copy.cell_stickers[i] = cell_stickers[i].duplicate(true)
 	copy.cell_chip_bonuses = cell_chip_bonuses.duplicate()
 	copy.jammed_cells = jammed_cells.duplicate()
+	copy.wrapped_cells = wrapped_cells.duplicate()
 	copy.locked_faces = locked_faces.duplicate()
+	copy.frozen_layers = frozen_layers.duplicate()
 	return copy
 
 
@@ -504,6 +521,8 @@ func is_slice_blocked_by_jam(slice: int) -> bool:
 
 
 func is_layer_move_blocked(face: int) -> bool:
+	if frozen_layers[face]:
+		return true
 	for f in get_touched_faces_for_layer(face):
 		if locked_faces[f]:
 			return true
@@ -700,6 +719,7 @@ func _rotate_face_stickers(face: int, clockwise: bool) -> void:
 	var old := cells.slice(b, b + CELLS_PER_FACE)
 	var old_bonuses := cell_chip_bonuses.slice(b, b + CELLS_PER_FACE)
 	var old_jam := jammed_cells.slice(b, b + CELLS_PER_FACE)
+	var old_wraps := wrapped_cells.slice(b, b + CELLS_PER_FACE)
 	var old_st: Array[Dictionary] = []
 	old_st.resize(CELLS_PER_FACE)
 	for i in range(CELLS_PER_FACE):
@@ -712,6 +732,7 @@ func _rotate_face_stickers(face: int, clockwise: bool) -> void:
 		cell_stickers[b + i] = old_st[src]
 		cell_chip_bonuses[b + i] = old_bonuses[src]
 		jammed_cells[b + i] = old_jam[src]
+		wrapped_cells[b + i] = old_wraps[src]
 
 
 func _cycle_4_strips(s0: Array, s1: Array, s2: Array, s3: Array) -> void:
@@ -727,22 +748,26 @@ func _cycle_4_strips(s0: Array, s1: Array, s2: Array, s3: Array) -> void:
 	var jm_tmp0 := jammed_cells[s3[0]]
 	var jm_tmp1 := jammed_cells[s3[1]]
 	var jm_tmp2 := jammed_cells[s3[2]]
+	var wrap_tmp: Array[bool] = [wrapped_cells[s3[0]], wrapped_cells[s3[1]], wrapped_cells[s3[2]]]
 
 	for i in range(3):
 		cells[s3[i]] = cells[s2[i]]
 		cell_stickers[s3[i]] = cell_stickers[s2[i]]
 		cell_chip_bonuses[s3[i]] = cell_chip_bonuses[s2[i]]
 		jammed_cells[s3[i]] = jammed_cells[s2[i]]
+		wrapped_cells[s3[i]] = wrapped_cells[s2[i]]
 	for i in range(3):
 		cells[s2[i]] = cells[s1[i]]
 		cell_stickers[s2[i]] = cell_stickers[s1[i]]
 		cell_chip_bonuses[s2[i]] = cell_chip_bonuses[s1[i]]
 		jammed_cells[s2[i]] = jammed_cells[s1[i]]
+		wrapped_cells[s2[i]] = wrapped_cells[s1[i]]
 	for i in range(3):
 		cells[s1[i]] = cells[s0[i]]
 		cell_stickers[s1[i]] = cell_stickers[s0[i]]
 		cell_chip_bonuses[s1[i]] = cell_chip_bonuses[s0[i]]
 		jammed_cells[s1[i]] = jammed_cells[s0[i]]
+		wrapped_cells[s1[i]] = wrapped_cells[s0[i]]
 
 	cells[s0[0]] = tmp0
 	cells[s0[1]] = tmp1
@@ -756,11 +781,14 @@ func _cycle_4_strips(s0: Array, s1: Array, s2: Array, s3: Array) -> void:
 	jammed_cells[s0[0]] = jm_tmp0
 	jammed_cells[s0[1]] = jm_tmp1
 	jammed_cells[s0[2]] = jm_tmp2
+	for i in range(3):
+		wrapped_cells[s0[i]] = wrap_tmp[i]
 
 
 func _cycle_4_locks(f0: int, f1: int, f2: int, f3: int) -> void:
-	var tmp := locked_faces[f3]
-	locked_faces[f3] = locked_faces[f2]
-	locked_faces[f2] = locked_faces[f1]
-	locked_faces[f1] = locked_faces[f0]
-	locked_faces[f0] = tmp
+	for marks: Array[bool] in [locked_faces, frozen_layers]:
+		var tmp := marks[f3]
+		marks[f3] = marks[f2]
+		marks[f2] = marks[f1]
+		marks[f1] = marks[f0]
+		marks[f0] = tmp

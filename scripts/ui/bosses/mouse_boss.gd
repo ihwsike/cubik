@@ -1,5 +1,5 @@
 extends ToonBoss
-## "Жёлтая грань": a cheeky grey mouse in a yellow cap that has come to the kitchen for cheese.
+## A cheeky grey mouse in a yellow cap that has come to the kitchen for cheese.
 ## One hand drums on the window sill, the other one holds the prey. Signature move: takes a bite.
 
 const SKIN := Color("#A9A6A2")

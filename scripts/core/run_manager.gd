@@ -72,6 +72,21 @@ const MOD_GLUTTONY := "gluttony"
 const MOD_MONOCHROME := "monochrome"
 const MOD_BLIND_SPOT := "blind_spot"
 const MOD_EMP := "emp"
+# Tricks that belong to one boss, see BossTricks.
+const MOD_THIEF := "thief"
+const MOD_DEAL := "deal"
+const MOD_SWAP := "swap"
+const MOD_MOON := "moon"
+const MOD_DRAIN := "drain"
+const MOD_CLOCK := "clock"
+const MOD_FROST := "frost"
+const MOD_ARMOR := "armor"
+const MOD_WRAP := "wrap"
+const MOD_GAZE := "gaze"
+const MOD_CROWS := "crows"
+const MOD_MIRROR := "mirror"
+const MOD_SONG := "song"
+const MOD_JUDGE := "judge"
 
 const PUFF_PUFF_MAX_MOVES := 2
 const PUFF_PUFF_TARGET_FACTOR := 0.65
@@ -167,57 +182,195 @@ const BOSS_MODIFIER_CATALOG: Dictionary = {
 		"name": "ЭМИ-помехи",
 		"short_desc": "Отключаются эффекты всех наклеек и блокируется кнопка «Перемешать».",
 	},
+	MOD_THIEF: {
+		"id": MOD_THIEF,
+		"tier": 1,
+		"tier_label": "Умеренный",
+		"icon": "🦝",
+		"name": "Кража",
+		"short_desc": "Каждый второй ход крадёт наклейку с куба, а если их нет — монету. После победы всё возвращает.",
+	},
+	MOD_DEAL: {
+		"id": MOD_DEAL,
+		"tier": 2,
+		"tier_label": "Сложный",
+		"icon": "📜",
+		"name": "Сделка",
+		"short_desc": "Три фазы: сначала ходы ×1.5, потом каждый ход сгорает наклейка, в конце ходы ×0.5. Наклейки вернутся после победы.",
+	},
+	MOD_SWAP: {
+		"id": MOD_SWAP,
+		"tier": 2,
+		"tier_label": "Сложный",
+		"icon": "🎩",
+		"name": "Фокус",
+		"short_desc": "После хода меняет местами 2 пары клеток. Стрелки на кубе показывают, какие.",
+	},
+	MOD_MOON: {
+		"id": MOD_MOON,
+		"tier": 2,
+		"tier_label": "Сложный",
+		"icon": "🌕",
+		"name": "Полнолуние",
+		"short_desc": "Каждый второй ход самая дорогая комбинация не считается.",
+	},
+	MOD_DRAIN: {
+		"id": MOD_DRAIN,
+		"tier": 2,
+		"tier_label": "Сложный",
+		"icon": "🍷",
+		"name": "Жажда",
+		"short_desc": "Один цвет не даёт очков. Каждые 2 хода выпивает новый.",
+	},
+	MOD_CLOCK: {
+		"id": MOD_CLOCK,
+		"tier": 2,
+		"tier_label": "Сложный",
+		"icon": "⏰",
+		"name": "Цейтнот",
+		"short_desc": "На каждый ход даётся 20 секунд. Не успели — ход сгорает.",
+	},
+	MOD_FROST: {
+		"id": MOD_FROST,
+		"tier": 2,
+		"tier_label": "Сложный",
+		"icon": "❄️",
+		"name": "Мороз",
+		"short_desc": "После хода замерзает слой: его нельзя крутить. Комбинация от Линии и выше на нём разбивает лёд.",
+	},
+	MOD_ARMOR: {
+		"id": MOD_ARMOR,
+		"tier": 2,
+		"tier_label": "Сложный",
+		"icon": "🛡️",
+		"name": "Броня",
+		"short_desc": "Ход слабее 10% здоровья босса не наносит урона.",
+	},
+	MOD_WRAP: {
+		"id": MOD_WRAP,
+		"tier": 2,
+		"tier_label": "Сложный",
+		"icon": "🩹",
+		"name": "Бинты",
+		"short_desc": "Каждый ход бинт закрывает клетку: 0 очков. Поверните её грань — бинт спадёт.",
+	},
+	MOD_GAZE: {
+		"id": MOD_GAZE,
+		"tier": 2,
+		"tier_label": "Сложный",
+		"icon": "👁️",
+		"name": "Взгляд",
+		"short_desc": "Горгона смотрит на одну грань: комбинации на ней дают половину. Каждый ход взгляд переходит.",
+	},
+	MOD_CROWS: {
+		"id": MOD_CROWS,
+		"tier": 2,
+		"tier_label": "Сложный",
+		"icon": "🐦",
+		"name": "Вороны",
+		"short_desc": "Вороны закрывают 3 клетки: 0 очков. Каждый ход они перелетают.",
+	},
+	MOD_MIRROR: {
+		"id": MOD_MIRROR,
+		"tier": 2,
+		"tier_label": "Сложный",
+		"icon": "🃏",
+		"name": "Кривое зеркало",
+		"short_desc": "Каждый второй ход слои крутятся в обратную сторону.",
+	},
+	MOD_SONG: {
+		"id": MOD_SONG,
+		"tier": 2,
+		"tier_label": "Сложный",
+		"icon": "🎵",
+		"name": "Песня",
+		"short_desc": "Русалка называет комбинацию. Соберёте её — множитель ×1.5, соберёте другую — ×0.5.",
+	},
+	MOD_JUDGE: {
+		"id": MOD_JUDGE,
+		"tier": 2,
+		"tier_label": "Сложный",
+		"icon": "⚖️",
+		"name": "Суд",
+		"short_desc": "Ход слабее планки лечит архангела. В каждой из трёх фаз планка выше.",
+	},
 }
 
 const LEVEL_MULTIPLIERS: Array[float] = [1.0, 1.45, 1.95, 2.65]
 const EDGE_NAMES: Array[String] = ["Ребро I", "Ребро II", "Ребро III"]
 
+## The bosses of a chapter always come in the same order, the last one is its final.
+## All bosses are shuffled only in the endless mode.
+const CHAPTERS: Array[Array] = [
+	["skeleton", "mouse", "goblin", "ghost", "witch", "dragon", "cthulhu"],
+]
+
+## All bosses. One with a "modifier" always brings it, the others get a random one.
+## "is_final" marks the strongest boss of a chapter.
+const BOSS_ROSTER: Dictionary = {
+	"skeleton": {"name": "Скелет"},
+	"mouse": {"name": "Мышь"},
+	"goblin": {"name": "Гоблин"},
+	"ghost": {"name": "Призрак"},
+	"witch": {"name": "Ведьма"},
+	"dragon": {"name": "Дракон"},
+	"cthulhu": {"name": FINAL_BOSS_NAME, "is_final": true},
+	"raccoon": {"name": "Енот-вор", "modifier": MOD_THIEF},
+	"imp": {"name": "Дьяволёнок", "modifier": MOD_DEAL, "is_final": true},
+	"magician": {"name": "Фокусник", "modifier": MOD_SWAP},
+	"werewolf": {"name": "Оборотень", "modifier": MOD_MOON},
+	"vampiress": {"name": "Вампирша", "modifier": MOD_DRAIN},
+	"clockmaker": {"name": "Часовщик", "modifier": MOD_CLOCK},
+	"ice_queen": {"name": "Ледяная королева", "modifier": MOD_FROST},
+	"black_knight": {"name": "Чёрный рыцарь", "modifier": MOD_ARMOR},
+	"mummy": {"name": "Мумия", "modifier": MOD_WRAP},
+	"gorgon": {"name": "Горгона", "modifier": MOD_GAZE},
+	"scarecrow": {"name": "Пугало", "modifier": MOD_CROWS},
+	"jester": {"name": "Арлекин", "modifier": MOD_MIRROR},
+	"mermaid": {"name": "Русалка", "modifier": MOD_SONG},
+	"archangel": {"name": "Архангел", "modifier": MOD_JUDGE, "is_final": true},
+}
+
+## What belongs to a stage whoever guards it: its colour and the texts of the final.
 const BOSSES: Array[Dictionary] = [
 	{
 		"stage": 1,
-		"name": "Белая грань",
 		"color": Color("#F5F5F5"),
 		"effect_text": "Модификатор этапа определяется случайно",
 		"hidden": false,
 	},
 	{
 		"stage": 2,
-		"name": "Жёлтая грань",
 		"color": Color("#FFD600"),
 		"effect_text": "Модификатор этапа определяется случайно",
 		"hidden": false,
 	},
 	{
 		"stage": 3,
-		"name": "Зелёная грань",
 		"color": Color("#00E676"),
 		"effect_text": "Модификатор этапа определяется случайно",
 		"hidden": false,
 	},
 	{
 		"stage": 4,
-		"name": "Синяя грань",
 		"color": Color("#2979FF"),
 		"effect_text": "Модификатор этапа определяется случайно",
 		"hidden": false,
 	},
 	{
 		"stage": 5,
-		"name": "Оранжевая грань",
 		"color": Color("#FF9100"),
 		"effect_text": "Модификатор этапа определяется случайно",
 		"hidden": false,
 	},
 	{
 		"stage": 6,
-		"name": "Красная грань",
 		"color": Color("#FF1744"),
 		"effect_text": "Модификатор этапа определяется случайно",
 		"hidden": false,
 	},
 	{
 		"stage": 7,
-		"name": FINAL_BOSS_NAME,
 		"preview_name": "Скрытый босс ???",
 		"short_tag": "7/7",
 		"color": Color("#7C4DFF"),
@@ -241,6 +394,23 @@ var current_scrambles: int = DEFAULT_MAX_SCRAMBLES
 var shop_reroll_cost: int = BASE_REROLL_COST
 var color_levels: Dictionary = {}
 var face_levels: Dictionary = {}
+## Stage number -> id of its boss in this run.
+var stage_bosses: Dictionary = {}
+## Bosses that have not shown up in the endless mode yet.
+var _endless_bag: Array[String] = []
+## Moves already made in the current level.
+var boss_turn: int = 0
+var stolen_goods: Array[Dictionary] = []
+## The cells the magician is going to swap: {face, a, b}.
+var swap_plan: Array[Dictionary] = []
+## The share of the HP of the boss that is already gone, from 0 to 1.
+var boss_progress: float = 0.0
+## Cells under the crows: x is a visible face, y a cell. They keep their places when the cube is turned.
+var crow_cells: Array[Vector2i] = []
+## The face the gorgon looks at, or -1.
+var gazed_face: int = -1
+## The type of the combination the mermaid sings about, see Scorer.
+var song: String = ""
 var stage_modifiers: Dictionary = {}
 var stage_fading_colors: Dictionary = {}
 var stage_blind_faces: Dictionary = {}
@@ -287,6 +457,10 @@ func _generate_stage_modifiers(rng: RandomNumberGenerator) -> void:
 	stage_modifiers.clear()
 	stage_fading_colors.clear()
 	stage_blind_faces.clear()
+	stage_bosses.clear()
+	_endless_bag.clear()
+	for st in range(1, MAX_MAIN_STAGE + 1):
+		stage_bosses[st] = CHAPTERS[0][st - 1]
 
 	var t1 := TIER1_MODIFIERS.duplicate()
 	_shuffle_strings(t1, rng)
@@ -299,6 +473,8 @@ func _generate_stage_modifiers(rng: RandomNumberGenerator) -> void:
 	_shuffle_strings(remaining, rng)
 	for st in range(3, 7):
 		stage_modifiers[st] = remaining[st - 3]
+	for st: int in stage_bosses:
+		stage_modifiers[st] = BOSS_ROSTER[stage_bosses[st]].get("modifier", stage_modifiers.get(st, ""))
 
 	stage_modifiers[MAX_MAIN_STAGE] = ""
 
@@ -311,8 +487,44 @@ func _generate_stage_modifiers(rng: RandomNumberGenerator) -> void:
 	stage_blind_faces[MAX_MAIN_STAGE] = side_faces[rng.randi_range(0, side_faces.size() - 1)]
 
 
+## In the endless mode everybody comes in a random order and nobody comes twice until all have been
+## met. Every seventh stage still belongs to the final boss of a chapter.
+func _draw_endless_boss(stage: int, rng: RandomNumberGenerator) -> String:
+	var finals := get_final_bosses()
+	if stage % MAX_MAIN_STAGE == 0:
+		return finals[rng.randi_range(0, finals.size() - 1)]
+	if _endless_bag.is_empty():
+		for id: String in BOSS_ROSTER:
+			if not id in finals:
+				_endless_bag.append(id)
+		_shuffle_strings(_endless_bag, rng)
+	return _endless_bag.pop_back()
+
+
+static func get_final_bosses() -> Array[String]:
+	var finals: Array[String] = []
+	for id: String in BOSS_ROSTER:
+		if BOSS_ROSTER[id].get("is_final", false):
+			finals.append(id)
+	return finals
+
+
+func get_stage_boss_id(stage: int = -1) -> String:
+	var st: int = current_stage if stage < 1 else stage
+	if st > MAX_MAIN_STAGE:
+		_ensure_endless_stage_modifier(st)
+	return String(stage_bosses.get(st, ""))
+
+
+## Puts a boss with its trick on a stage.
+func set_stage_boss_for_test(stage: int, boss_id: String) -> void:
+	stage_bosses[stage] = boss_id
+	if BOSS_ROSTER[boss_id].has("modifier"):
+		set_stage_modifier_for_test(stage, BOSS_ROSTER[boss_id]["modifier"])
+
+
 func _init_stage_modifier_params(stage: int, mod_id: String, rng: RandomNumberGenerator) -> void:
-	if mod_id == MOD_FADING:
+	if mod_id in [MOD_FADING, MOD_DRAIN]:
 		stage_fading_colors[stage] = COLOR_ORDER[rng.randi_range(0, COLOR_ORDER.size() - 1)]
 	elif mod_id == MOD_BLIND_SPOT:
 		var side_faces: Array[int] = [CubeLogic.Face.F, CubeLogic.Face.R]
@@ -341,7 +553,9 @@ func enter_endless_mode() -> void:
 
 func _ensure_endless_stage_modifier(stage: int) -> void:
 	if stage > MAX_MAIN_STAGE and not stage_modifiers.has(stage):
-		var picked := ALL_BOSS_MODIFIERS[_boss_rng.randi_range(0, ALL_BOSS_MODIFIERS.size() - 1)]
+		stage_bosses[stage] = _draw_endless_boss(stage, _boss_rng)
+		var any_modifier := ALL_BOSS_MODIFIERS[_boss_rng.randi_range(0, ALL_BOSS_MODIFIERS.size() - 1)]
+		var picked := String(BOSS_ROSTER[stage_bosses[stage]].get("modifier", any_modifier))
 		stage_modifiers[stage] = picked
 		_init_stage_modifier_params(stage, picked, _boss_rng)
 
@@ -365,7 +579,7 @@ func get_stage_modifier_id(stage: int = -1) -> String:
 
 func set_stage_modifier_for_test(stage: int, mod_id: String, extra_param: int = -1) -> void:
 	stage_modifiers[stage] = mod_id
-	if mod_id == MOD_FADING:
+	if mod_id in [MOD_FADING, MOD_DRAIN]:
 		stage_fading_colors[stage] = extra_param if extra_param >= 0 else COLOR_WHITE
 	elif mod_id == MOD_BLIND_SPOT:
 		stage_blind_faces[stage] = extra_param if extra_param in [CubeLogic.Face.F, CubeLogic.Face.R] else CubeLogic.Face.F
@@ -445,7 +659,7 @@ func has_active_boss_modifier(mod_id: String) -> bool:
 
 
 func get_debuffed_color() -> int:
-	if has_active_boss_modifier(MOD_FADING):
+	if has_active_boss_modifier(MOD_FADING) or has_active_boss_modifier(MOD_DRAIN):
 		return int(stage_fading_colors.get(current_stage, COLOR_WHITE))
 	return -1
 
@@ -565,6 +779,8 @@ func get_boss_modifier_display(stage: int = -1, cube: CubeLogic = null, sticker_
 		var fading_cid := int(stage_fading_colors.get(st, COLOR_WHITE))
 		var c_name := get_color_display_name(fading_cid)
 		desc = "Отключает цвет «%s»: 0 очков и ×, наклейки на нём спят (помечается в «СОСТАВЕ КУБА»)." % c_name
+	elif mod_id == MOD_DRAIN:
+		desc = "Цвет «%s» выпит: 0 очков и ×. Каждые %d хода — новый цвет." % [get_color_display_name(int(stage_fading_colors.get(st, COLOR_WHITE))), BossTricks.DRAIN_EVERY]
 	elif mod_id == MOD_GLUTTONY:
 		var counts := count_total_player_stickers(self, cube)
 		glut_cnt = _resolve_gluttony_sticker_count(st, cube, sticker_override)
@@ -614,6 +830,8 @@ func get_boss_info(stage: int = -1, cube: CubeLogic = null) -> Dictionary:
 	var idx: int = (target_stage - 1) % BOSSES.size()
 	var info: Dictionary = BOSSES[idx].duplicate(true)
 	info["display_stage"] = target_stage
+	info["id"] = get_stage_boss_id(target_stage)
+	info["name"] = BOSS_ROSTER[info["id"]]["name"]
 	var mod_id := get_stage_modifier_id(target_stage)
 	info["modifier_id"] = mod_id
 	if mod_id != "" and BOSS_MODIFIER_CATALOG.has(mod_id):
@@ -659,8 +877,8 @@ func get_level_name(level_in_stage: int = -1, stage: int = -1) -> String:
 		return EDGE_NAMES[lvl - 1]
 	var boss: Dictionary = get_boss_info(st)
 	if bool(boss.get("hidden", false)) and st == MAX_MAIN_STAGE:
-		return "Грань: %s (???)" % String(boss["name"])
-	return "Грань: %s" % String(boss["name"])
+		return "Босс: %s (???)" % String(boss["name"])
+	return "Босс: %s" % String(boss["name"])
 
 
 func get_hud_level_text() -> String:

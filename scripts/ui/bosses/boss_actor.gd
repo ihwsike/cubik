@@ -3,7 +3,7 @@ extends Node2D
 ## A living boss for BossAvatarPanel. Its origin is the middle of the bottom edge of the art
 ## window, and nothing clips it: a boss may lean out of the card and reach the cube mat.
 ## To add one, make a scene with a script based on this class and put it into "Boss Scenes"
-## of scenes/boss_avatar_panel.tscn under the number of its stage.
+## of scenes/boss_avatar_panel.tscn under its id, then add the id to RunManager.BOSS_ROSTER.
 
 ## CALM with a full bar, ANGRY after losing a third of it, SAD (and battered) with less than a third
 ## left, LAUGHING when the player has run out of moves.
@@ -17,6 +17,11 @@ func enter() -> void:
 
 ## The player has scored. [param power] is the damage as a share of the full HP.
 func hit(_power: float) -> void:
+	pass
+
+
+## Shows its signature move right now.
+func act() -> void:
 	pass
 
 

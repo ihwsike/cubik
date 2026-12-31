@@ -24,6 +24,11 @@ const STAGE_PALETTES: Array[Dictionary] = [
 	{"tile_light": Color(0.560, 0.420, 0.160), "tile_dark": Color(0.060, 0.050, 0.050), "wall_tint": Color(0.72, 0.68, 0.70)}, # black and gold
 ]
 
+## Pauses around the tricks of the bosses, in seconds.
+const BOSS_NOTE_TIME := 0.55
+const BOSS_TRICK_WINDUP := 0.55
+const BOSS_TRICK_REST := 0.35
+
 @onready var felt_background: ColorRect = $FeltBackground
 @onready var cube_stage: Node2D = $CubeStage
 @onready var cube_view: CubeView = $CubeStage/CubeView
@@ -36,6 +41,9 @@ var target_score := 150
 var moves_left := RunManager.MAX_MOVES
 var _selected_case_slot := -1
 var _is_busy := false
+## Seconds left for the current move, see BossTricks.TURN_TIME.
+var _turn_time_left := 0.0
+var _is_app_active := true
 var _is_scoring_cascade := false
 var _is_processing_queue := false
 var _command_queue: Array[Dictionary] = []
@@ -231,6 +239,8 @@ func _start_level(scramble_mode: int) -> void:
 	else:
 		cube.clear_jammed_cells()
 
+	BossTricks.begin_level(cube, run_manager, _rng)
+	_turn_time_left = BossTricks.TURN_TIME
 	run_manager.snapshot_boss_gluttony_stickers(cube)
 	target_score = run_manager.get_target_score(-1, -1, cube)
 
@@ -242,6 +252,7 @@ func _start_level(scramble_mode: int) -> void:
 	cube_view.set_monochrome_mode(run_manager.is_monochrome_active())
 	cube_view.set_blind_spot(run_manager.get_blind_spot_face(), false)
 	cube_view.set_emp_active(run_manager.is_stickers_disabled())
+	_show_boss_marks()
 	cube_view.sync_from_cube(cube, run_manager)
 	cube_view.set_controls_enabled(true)
 
@@ -338,16 +349,23 @@ func _execute_layer_move(is_slice: bool, target_id: int, clockwise: bool, epoch:
 
 	_clear_sticker_aim()
 	moves_left -= 1
+	_turn_time_left = BossTricks.TURN_TIME
 
+	if BossTricks.is_mirror_turn(run_manager):
+		clockwise = not clockwise
+	if not is_slice and BossTricks.unwrap(cube, target_id) > 0:
+		hud.show_status_notice("Бинты спали!", false)
 	if is_slice:
 		cube.rotate_slice(target_id, clockwise)
 	else:
 		cube.rotate_layer(target_id, clockwise)
 
 	var eval := Scorer.evaluate(cube, run_manager)
+	BossTricks.apply_to_score(eval, run_manager, target_score)
 	var gained: int = eval["total_score"]
 	var score_before_turn := score
-	score += gained
+	score = maxi(0, score + gained - int(eval.get("healed", 0)))
+	run_manager.boss_progress = clampf(float(score) / maxi(1, target_score), 0.0, 1.0)
 	run_manager.record_turn_score(gained)
 
 	await cube_view.play_layer_animation(is_slice, target_id, clockwise, cube)
@@ -365,8 +383,19 @@ func _execute_layer_move(is_slice: bool, target_id: int, clockwise: bool, epoch:
 		_is_scoring_cascade = false
 		return
 
+	if eval.has("boss_note") and not fast_score_wave:
+		hud.update_live_formula(int(eval["total_chips"]), float(eval["total_mult"]), String(eval["boss_note"]))
+		if eval.has("devoured"):
+			cube_view.play_devoured(eval["devoured"])
+		elif eval.has("blocked_score"):
+			hud.boss_avatar_panel.perform()
+		await get_tree().create_timer(BOSS_NOTE_TIME).timeout
+		if epoch != _run_epoch:
+			_is_scoring_cascade = false
+			return
+
 	hud.show_turn_result(eval, false)
-	if gained > 0:
+	if score != score_before_turn:
 		await hud.animate_score_roll(score_before_turn, score, target_score)
 		if epoch != _run_epoch:
 			_is_scoring_cascade = false
@@ -442,6 +471,11 @@ func _execute_layer_move(is_slice: bool, target_id: int, clockwise: bool, epoch:
 			hud.show_boss_phase_transition(to_ph, run_manager, cube)
 			hud.show_status_notice("👑 %s" % run_manager.get_final_boss_phase_label(to_ph), true)
 
+	if run_manager.is_boss_level() and score < target_score and moves_left > 0:
+		await _play_boss_trick(epoch, eval)
+		if epoch != _run_epoch:
+			return
+
 	hud.update_run_stats(run_manager, score, target_score, moves_left, run_manager.get_level_max_moves(), cube)
 	hud.update_cube_composition(cube, run_manager)
 
@@ -452,8 +486,71 @@ func _execute_layer_move(is_slice: bool, target_id: int, clockwise: bool, epoch:
 		hud.show_defeat_overlay(run_manager, score, target_score)
 
 
+## The boss answers the move of the player: steals, swaps cells or drinks a colour.
+func _play_boss_trick(epoch: int, eval: Dictionary) -> void:
+	var trick := BossTricks.after_move(cube, run_manager, _rng, eval)
+	if run_manager.has_active_boss_modifier(RunManager.MOD_MOON) and BossTricks.is_moon_turn(run_manager.boss_turn):
+		hud.boss_avatar_panel.perform() # howls before the dangerous move
+	if run_manager.has_active_boss_modifier(RunManager.MOD_DEAL) or BossTricks.is_mirror_turn(run_manager):
+		hud.boss_avatar_panel.perform()
+	if trick.is_empty():
+		_show_boss_marks()
+		return
+	hud.boss_avatar_panel.perform()
+	await get_tree().create_timer(BOSS_TRICK_WINDUP).timeout
+	if epoch != _run_epoch:
+		return
+	match String(trick["kind"]):
+		"steal":
+			cube_view.play_theft(int(trick["face"]), int(trick["index"]), String(trick["item"].get("id", "")))
+			hud.show_status_notice("Украдено: «%s»" % String(trick["item"].get("name", "")), true)
+		"burn":
+			cube_view.play_theft(int(trick["face"]), int(trick["index"]), String(trick["item"].get("id", "")), "СГОРЕЛО")
+			hud.show_status_notice("Сгорела: «%s»" % String(trick["item"].get("name", "")), true)
+		"wrap":
+			cube_view.play_boss_touch(int(trick["face"]), [int(trick["index"])], Color("#E8DDB8"))
+			hud.show_status_notice("Новый бинт", true)
+		"crows":
+			for spot: Vector2i in trick["cells"]:
+				cube_view.play_boss_touch(spot.x, [spot.y], Color("#3A3F5C"))
+			hud.show_status_notice("Вороны перелетели", true)
+		"gaze":
+			cube_view.play_boss_touch(int(trick["face"]), range(CubeLogic.CELLS_PER_FACE), Color("#DDE8A0"))
+			hud.show_status_notice("Смотрит на грань «%s»" % CubeLogic.FACE_NAMES[int(trick["face"])], true)
+		"song":
+			hud.show_status_notice("Песня: %s" % BossTricks.SONG_NAMES[trick["type"]], false)
+		"steal_coin":
+			hud.show_status_notice("Украдена монета", true)
+		"swap":
+			cube_view.play_swaps(trick["pairs"])
+			hud.show_status_notice("Клетки поменялись!", true)
+		"frost":
+			cube_view.play_frost(trick["thawed"], int(trick["frozen"]))
+			hud.show_status_notice("Лёд разбит, замёрз новый" if not (trick["thawed"] as Array).is_empty() else "Слой замёрз!", true)
+		"drain":
+			cube_view.set_debuffed_color(run_manager.get_debuffed_color())
+			hud.show_status_notice("Выпит цвет «%s»" % RunManager.get_color_display_name(int(trick["color"])), true)
+	_show_boss_marks()
+	cube_view.sync_from_cube(cube, run_manager)
+	await get_tree().create_timer(BOSS_TRICK_REST).timeout
+
+
+## What the boss has put on the cube: arrows, crows, the stare, the mirror.
+func _show_boss_marks() -> void:
+	cube_view.set_swap_marks(run_manager.swap_plan)
+	cube_view.set_boss_marks(run_manager.crow_cells, run_manager.gazed_face, BossTricks.is_mirror_turn(run_manager))
+
+
 func _handle_level_won(epoch: int, delay_sec: float = 0.40) -> void:
 	cube_view.set_controls_enabled(false)
+	cube_view.set_swap_marks([])
+	cube_view.set_boss_marks([], -1, false)
+	cube.clear_wraps()
+	run_manager.crow_cells.clear()
+	run_manager.gazed_face = -1
+	if BossTricks.give_back(cube, run_manager) > 0:
+		cube_view.sync_from_cube(cube, run_manager)
+		hud.show_status_notice("Наклейки вернулись", false)
 	if run_manager.is_main_run_final_boss():
 		cube_view.set_monochrome_mode(false)
 		cube_view.set_blind_spot(-1, true)
@@ -1082,7 +1179,40 @@ func _on_dev_cheat_action_requested(action_id: String) -> void:
 	trigger_screen_shake(4.0, 12.0)
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_is_app_active = false
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		_is_app_active = true
+
+
+## The clock of the clockmaker runs only while the player can move.
+func _tick_turn_clock(delta: float) -> void:
+	var is_running := run_manager.has_active_boss_modifier(RunManager.MOD_CLOCK) and moves_left > 0 and score < target_score and not hud.is_result_open() and not hud.is_shop_open()
+	hud.show_turn_clock(is_running, _turn_time_left, BossTricks.TURN_TIME)
+	if not is_running or _is_busy or _is_scoring_cascade or hud.is_settings_open() or not _is_app_active:
+		return
+	_turn_time_left -= delta
+	if _turn_time_left <= 0.0:
+		_burn_move()
+
+
+func _burn_move() -> void:
+	_turn_time_left = BossTricks.TURN_TIME
+	_clear_sticker_aim()
+	moves_left -= 1
+	run_manager.boss_turn += 1
+	hud.boss_avatar_panel.perform()
+	trigger_screen_shake(9.0, 9.0)
+	hud.show_status_notice("Время вышло: ход сгорел!", true)
+	hud.update_run_stats(run_manager, score, target_score, moves_left, run_manager.get_level_max_moves(), cube)
+	if moves_left <= 0:
+		cube_view.set_controls_enabled(false)
+		hud.show_defeat_overlay(run_manager, score, target_score)
+
+
 func _process(delta: float) -> void:
+	_tick_turn_clock(delta)
 	if _shake_amp <= 0.0:
 		return
 	_shake_time += delta

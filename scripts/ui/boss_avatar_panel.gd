@@ -2,7 +2,7 @@ class_name BossAvatarPanel
 extends PanelContainer
 ## Boss character card: art slot, name, active modifier and an HP bar driven by the level score.
 ## Art is not limited by the card: it may rise above the window or reach the cube mat.
-## Set it in scenes/boss_avatar_panel.tscn: "Boss Scenes" holds living bosses by stage number
+## Set it in scenes/boss_avatar_panel.tscn: "Boss Scenes" holds living bosses by id
 ## (see BossActor), "Boss Art" is one picture for all the others.
 
 const HP_DRAIN_DURATION := 0.5
@@ -17,7 +17,7 @@ const ACTOR_Z := 2
 const DEEP_WATER := Color("#16272E")
 
 @export var boss_art: Texture2D
-@export var boss_scenes: Dictionary[int, PackedScene] = {}
+@export var boss_scenes: Dictionary[String, PackedScene] = {}
 
 @onready var art_frame: Control = $Pad/VBox/ArtFrame
 @onready var placeholder_label: Label = $Pad/VBox/ArtFrame/Body/Placeholder/Label
@@ -34,7 +34,7 @@ const DEEP_WATER := Color("#16272E")
 @onready var hp_label: Label = $Pad/VBox/HpBar/HpLabel
 
 var _actor: BossActor
-var _actor_stage := 0
+var _actor_id := ""
 var _mat_needed := false
 ## The player has run out of moves.
 var _is_gloating := false
@@ -56,13 +56,13 @@ func _ready() -> void:
 	defeat_stamp.z_index = ACTOR_Z + 1
 
 
-func update_from_run(run_mgr: RunManager, score: int, target: int, cube: CubeLogic = null) -> void:
+func update_from_run(run_mgr: RunManager, score: int, target: int, cube: CubeLogic = null, moves_left: int = -1) -> void:
 	var was_visible := visible
 	visible = run_mgr.is_boss_level()
 	if not visible:
-		_set_actor(0)
+		_set_actor("")
 		return
-	_set_actor((run_mgr.current_stage - 1) % RunManager.BOSSES.size() + 1)
+	_set_actor(run_mgr.get_stage_boss_id())
 	if not was_visible:
 		_play_entrance()
 	var disp := run_mgr.get_boss_modifier_display(-1, cube)
@@ -74,6 +74,11 @@ func update_from_run(run_mgr: RunManager, score: int, target: int, cube: CubeLog
 	if modifier_label.visible:
 		var modifier := RunManager.get_modifier_def(String(disp["id"]))
 		modifier_label.text = "%s %s" % [modifier["icon"], modifier["name"]]
+	# A boss with a trick says what it is going to do.
+	var hint := BossTricks.hint(run_mgr, target) if moves_left > 0 else {}
+	if not hint.is_empty():
+		modifier_label.text = hint["text"]
+	modifier_label.add_theme_color_override("font_color", VintageTheme.INK_CRIMSON if hint.get("is_danger", false) else VintageTheme.INK_TEXT)
 	phase_marks.visible = phase > 0
 	var boss_color: Color = disp["boss_color"]
 	var window_color := DEEP_WATER if _actor != null else boss_color.lerp(VintageTheme.PARCHMENT_DEEP, 0.55)
@@ -81,6 +86,12 @@ func update_from_run(run_mgr: RunManager, score: int, target: int, cube: CubeLog
 	_is_gloating = false
 	set_score(score, target)
 	_refresh_mood()
+
+
+## The boss shows its signature move.
+func perform() -> void:
+	if visible and _actor != null:
+		_actor.act()
 
 
 ## The player has lost to this boss.
@@ -109,17 +120,17 @@ func set_mat_needed(needed: bool) -> void:
 		_actor.set_mat_needed(needed)
 
 
-## Puts the living boss of the stage into the window. 0 or a stage without one leaves the picture.
-func _set_actor(stage: int) -> void:
-	if stage == _actor_stage:
+## Puts the living boss into the window. An unknown id leaves the picture.
+func _set_actor(id: String) -> void:
+	if id == _actor_id:
 		return
-	_actor_stage = stage
+	_actor_id = id
 	if _actor != null:
 		_actor.queue_free()
 		_actor = null
 	var scenery: BossScenery = null
-	if boss_scenes.has(stage):
-		_actor = boss_scenes[stage].instantiate() as BossActor
+	if boss_scenes.has(id):
+		_actor = boss_scenes[id].instantiate() as BossActor
 		_actor.z_index = ACTOR_Z
 		add_child(_actor)
 		_actor.set_mat_needed(_mat_needed)

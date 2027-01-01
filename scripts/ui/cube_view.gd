@@ -98,6 +98,11 @@ var _cells_cache: PackedInt32Array = PackedInt32Array()
 var _stickers_cache: Array[Dictionary] = []
 var _cell_bonuses_cache: PackedInt32Array = PackedInt32Array()
 var _jammed_cache: Array[bool] = []
+var _swap_marks: Array[Dictionary] = []
+var _wrapped_cache: Array[bool] = []
+var _crow_marks: Array[Vector2i] = []
+var _gaze_mark := -1
+var _is_mirrored := false
 var _locked_cache: Array[bool] = [false, false, false, false, false, false]
 var _debuffed_color: int = -1
 var _monochrome_mode: bool = false
@@ -849,6 +854,7 @@ func sync_from_cube(cube: CubeLogic, run_mgr: RunManager = null) -> void:
 	_cells_cache = cube.cells.duplicate()
 	_cell_bonuses_cache = cube.cell_chip_bonuses.duplicate()
 	_jammed_cache = cube.jammed_cells.duplicate()
+	_wrapped_cache = cube.wrapped_cells.duplicate()
 	_stickers_cache.resize(CubeLogic.TOTAL_CELLS)
 	for i in range(CubeLogic.TOTAL_CELLS):
 		_stickers_cache[i] = cube.cell_stickers[i].duplicate(true)
@@ -874,12 +880,13 @@ func _sync_net_cell(cube: CubeLogic, face: int, i: int) -> void:
 	elif _monochrome_mode:
 		base_col = _to_monochrome(base_col)
 	entry["base_color"] = base_col
-	entry["debuffed"] = is_debuffed
-	var draw_col := base_col.lerp(Color("#4E5663"), 0.56) if is_debuffed else base_col
+	var is_covered := cube.wrapped_cells[face * CubeLogic.CELLS_PER_FACE + i] or Vector2i(face, i) in _crow_marks # by a bandage or a crow
+	entry["debuffed"] = is_debuffed or is_covered
+	var draw_col := base_col.lerp(Color("#4E5663"), 0.56) if entry["debuffed"] else base_col
 	(entry["fill"] as Polygon2D).color = Color(draw_col.r * shade, draw_col.g * shade, draw_col.b * shade, 1.0)
 	var has_st := not cube.get_cell_sticker(face, i).is_empty()
 	if entry.has("debuff_line1") and entry.has("debuff_line2"):
-		var show_cross := is_debuffed or (_emp_active and has_st)
+		var show_cross := is_debuffed or is_covered or (_emp_active and has_st)
 		(entry["debuff_line1"] as Line2D).visible = show_cross
 		(entry["debuff_line2"] as Line2D).visible = show_cross
 	if entry.has("blind_lbl"):
@@ -2095,7 +2102,9 @@ func _commit_swipe_move(resolved: Dictionary) -> void:
 				_cube_ref.is_slice_blocked_by_jam(target_id) if is_slice
 				else _cube_ref.is_layer_blocked_by_jam(target_id)
 			)
-		if is_jammed_block:
+		if _cube_ref != null and not is_slice and _cube_ref.frozen_layers[target_id]:
+			blocked_move_attempted.emit("Слой во льду! Собери на нём линию")
+		elif is_jammed_block:
 			blocked_move_attempted.emit("%s заклинило (замок на клетке)!" % label)
 		else:
 			blocked_move_attempted.emit("%s заблокирована замком!" % label)
@@ -2120,7 +2129,7 @@ func _apply_3d_drag_preview(resolved: Dictionary) -> void:
 	var angle_deg: float = resolved.get("angle_deg", 0.0)
 
 	var info := _get_move_3d_params(is_slice, target_id, cw)
-	var sign_dir: float = signf(info["angle_90_rad"])
+	var sign_dir: float = signf(info["angle_90_rad"]) * (-1.0 if _is_mirrored else 1.0)
 	var clamped_deg := minf(angle_deg, 5.5) if blocked else angle_deg
 
 	_rot_active = true
@@ -2288,6 +2297,8 @@ func _draw_cube_3d(canvas: CanvasItem) -> void:
 				_draw_sticker_emblem(canvas, item["sticker_emblem"])
 			if item.has("jammed_data"):
 				_draw_jammed_lock_indicator(canvas, item["jammed_data"])
+			if item.has("wrap"):
+				_draw_wrap(canvas, item["wrap"])
 			if item.has("debuff_cross"):
 				_draw_debuff_cross(canvas, item["debuff_cross"])
 
@@ -2296,6 +2307,12 @@ func _draw_cube_3d(canvas: CanvasItem) -> void:
 		var roll_angle := _rot_angle_rad if (_rot_active and _rot_is_whole_cube) else 0.0
 		_draw_lock_frames_3d(canvas, active_axis_vec, roll_angle)
 
+	if _cube_ref != null and true in _cube_ref.frozen_layers and not (_rot_active and _rot_is_whole_cube):
+		_draw_ice(canvas)
+	if not _swap_marks.is_empty() and not has_active_angle and not _is_animating:
+		_draw_swap_marks(canvas)
+	if not has_active_angle and not _is_animating:
+		_draw_boss_marks(canvas)
 	if _aim_active and not has_active_angle:
 		_draw_aim_overlays_3d(canvas)
 	elif _workshop_mode != "" and not has_active_angle:
@@ -2479,6 +2496,9 @@ func _emit_cubie_polys(cx: int, cy: int, cz: int, axis_vec: Vector3, angle: floa
 				"ring_pts": jam_ring,
 				"pos": _project_point_3d(j_w) + _rot_shake_offset,
 			}
+		if flat_idx < _wrapped_cache.size() and _wrapped_cache[flat_idx]:
+			var w_quad := _make_world_quad(face_c + normal * 0.012, u_ax, v_ax, 0.47, axis_vec, angle)
+			sticker_item["wrap"] = {"pts": _project_quad_3d(w_quad)["pts"], "look": flat_idx}
 		if is_debuffed or (_emp_active and has_cell_st):
 			var d_lift := face_c + normal * 0.011
 			var d_quad := _make_world_quad(d_lift, u_ax, v_ax, 0.34, axis_vec, angle)
@@ -2693,6 +2713,207 @@ func _draw_jammed_lock_indicator(canvas: CanvasItem, jdata: Dictionary) -> void:
 	canvas.draw_arc(c, 9.5, 0.0, TAU, 18, Color("#FF6B6B"), 1.8, true)
 	canvas.draw_rect(Rect2(c + Vector2(-4.0, -0.5), Vector2(8.0, 6.0)), Color("#FF9F43"), true)
 	canvas.draw_arc(c + Vector2(0.0, -0.5), 2.8, PI, TAU, 10, Color("#FFD32A"), 1.6, true)
+
+
+## The cells the magician is going to swap: {face, a, b}.
+func set_swap_marks(marks: Array) -> void:
+	_swap_marks.assign(marks)
+	_cube_3d_canvas.queue_redraw()
+
+
+func _draw_swap_marks(canvas: CanvasItem) -> void:
+	for i in range(_swap_marks.size()):
+		var mark := _swap_marks[i]
+		var color: Color = [Color("#FFD84A"), Color("#E58BFF")][i % 2]
+		var ends: Array[Vector2] = []
+		for index: int in [int(mark["a"]), int(mark["b"])]:
+			var quad := _get_iso_sticker_quad(int(mark["face"]), floori(index / 3.0), index % 3, STICKER_MARGIN)
+			var ring := PackedVector2Array([quad[0], quad[1], quad[2], quad[3], quad[0], quad[1]])
+			canvas.draw_polyline(ring, VintageTheme.INK, 6.4, true)
+			canvas.draw_polyline(ring, color, 3.0, true)
+			ends.append((quad[0] + quad[1] + quad[2] + quad[3]) * 0.25)
+		# A double arrow over the edge between them
+		var along := (ends[1] - ends[0]).normalized()
+		var middle := (ends[0] + ends[1]) * 0.5
+		var from := middle - along * 15.0
+		var to := middle + along * 15.0
+		for layer: Array in [[VintageTheme.INK, 8.0, 3.0], [color, 3.6, 0.0]]:
+			canvas.draw_line(from, to, layer[0], layer[1], true)
+			for tip: Array in [[to, along], [from, -along]]:
+				var forward: Vector2 = tip[1]
+				var side := forward.orthogonal()
+				var grow: float = layer[2]
+				canvas.draw_colored_polygon(PackedVector2Array([
+					(tip[0] as Vector2) + forward * (8.0 + grow * 1.6), (tip[0] as Vector2) - forward * (2.0 + grow * 0.6) + side * (7.0 + grow * 1.4), (tip[0] as Vector2) - forward * (2.0 + grow * 0.6) - side * (7.0 + grow * 1.4),
+				]), layer[0])
+
+
+## Ice over the frozen layers: a cold film with frost lines, thicker at the rim, and icicles below.
+func _draw_ice(canvas: CanvasItem) -> void:
+	var iced := {}
+	for layer in range(CubeLogic.FACE_COUNT):
+		if _cube_ref.frozen_layers[layer]:
+			var cells := CubeLogic.get_visible_layer_cells(layer)
+			for face: int in cells:
+				for i: int in cells[face]:
+					iced[face * CubeLogic.CELLS_PER_FACE + i] = true
+	for flat: int in iced:
+		@warning_ignore("integer_division")
+		var face := flat / CubeLogic.CELLS_PER_FACE
+		var i := flat % CubeLogic.CELLS_PER_FACE
+		var quad := _get_iso_sticker_quad(face, floori(i / 3.0), i % 3, 0.0)
+		canvas.draw_colored_polygon(quad, Color("#BFEBFF", 0.46))
+		var center := (quad[0] + quad[1] + quad[2] + quad[3]) * 0.25
+		canvas.draw_polyline(PackedVector2Array([quad[0], quad[1], quad[2], quad[3], quad[0]]), Color("#F4FCFF", 0.95), 2.6, true)
+		for k in range(3): # frost grows from the corners
+			var corner := quad[(flat + k) % 4]
+			var toward := center - corner
+			var bend := toward.orthogonal() * (0.22 if (flat + k) % 2 == 0 else -0.22)
+			canvas.draw_polyline(PackedVector2Array([corner, corner + toward * 0.42 + bend * 0.6, corner + toward * 0.80]), Color(1, 1, 1, 0.80), 1.8, true)
+			canvas.draw_line(corner + toward * 0.42 + bend * 0.6, corner + toward * 0.50 + bend * 1.7, Color(1, 1, 1, 0.70), 1.5, true)
+		if face != CubeLogic.Face.U and i >= 6: # icicles on the lower edge of the cube
+			for k in range(3):
+				var root := quad[3].lerp(quad[2], (k + 0.5) / 3.0)
+				var long := 9.0 + float((flat * 7 + k * 5) % 9)
+				var icicle := PackedVector2Array([root + Vector2(-4.5, -1), root + Vector2(4.5, -1), root + Vector2(0, long)])
+				canvas.draw_colored_polygon(icicle, Color("#D6F3FF"))
+				canvas.draw_polyline(PackedVector2Array([icicle[0], icicle[2], icicle[1]]), VintageTheme.INK, 1.8, true)
+
+
+func play_frost(thawed: Array, frozen: int) -> void:
+	for layer: int in thawed + ([frozen] if frozen >= 0 else []):
+		var cells := CubeLogic.get_visible_layer_cells(layer)
+		var is_new := layer == frozen
+		for face: int in cells:
+			_pulse_pattern_cells(face, cells[face], Color("#BFEBFF", 0.85) if is_new else Color("#FFFFFF", 0.95), 0.0, 1.05)
+			_spawn_retro_sparkles(_get_cells_centroid_iso(face, cells[face]), Color("#D9F5FF"), 5 if is_new else 9, 34.0)
+	if not thawed.is_empty():
+		shake_requested.emit(5.0, 11.0)
+	_cube_3d_canvas.queue_redraw()
+
+
+## Crows on cells, the face under the stare of the gorgon and the crooked mirror of the jester.
+func set_boss_marks(crows: Array, gaze: int, is_mirrored: bool) -> void:
+	_crow_marks.assign(crows)
+	_gaze_mark = gaze
+	_is_mirrored = is_mirrored
+	_cube_3d_canvas.queue_redraw()
+
+
+func play_boss_touch(face: int, cells: Array, color: Color) -> void:
+	_pulse_pattern_cells(face, cells, Color(color, 0.85), 0.0, 1.10)
+	_spawn_retro_sparkles(_get_cells_centroid_iso(face, cells), color, 7, 30.0)
+
+
+## Old linen strips across a cell with a knot.
+func _draw_wrap(canvas: CanvasItem, wrap: Dictionary) -> void:
+	var quad: PackedVector2Array = wrap["pts"]
+	var at := func(u: float, v: float) -> Vector2: return quad[0].lerp(quad[1], u).lerp(quad[3].lerp(quad[2], u), v)
+	canvas.draw_colored_polygon(quad, Color("#8F7F5C"))
+	var tilt := 0.10 if int(wrap["look"]) % 2 == 0 else -0.10
+	for k in range(4):
+		var v := 0.02 + k * 0.245
+		var strip := PackedVector2Array([at.call(0.0, clampf(v + tilt, 0.0, 1.0)), at.call(1.0, clampf(v - tilt, 0.0, 1.0)), at.call(1.0, clampf(v - tilt + 0.215, 0.0, 1.0)), at.call(0.0, clampf(v + tilt + 0.215, 0.0, 1.0))])
+		canvas.draw_colored_polygon(strip, Color("#EFE4C4") if k % 2 == 0 else Color("#DCCEA6"))
+		canvas.draw_line(strip[3], strip[2], Color("#7A6A48"), 2.0, true)
+	var cross := PackedVector2Array([at.call(0.10, 0.0), at.call(0.34, 0.0), at.call(0.92, 1.0), at.call(0.68, 1.0)])
+	canvas.draw_colored_polygon(cross, Color("#F7EFD6"))
+	canvas.draw_line(cross[0], cross[3], Color("#7A6A48"), 2.0, true)
+	canvas.draw_line(cross[1], cross[2], Color("#7A6A48"), 2.0, true)
+	canvas.draw_polyline(PackedVector2Array([quad[0], quad[1], quad[2], quad[3], quad[0]]), VintageTheme.INK, 3.0, true)
+
+
+func _draw_boss_marks(canvas: CanvasItem) -> void:
+	if _gaze_mark >= 0:
+		_draw_gaze(canvas, _gaze_mark)
+	for spot in _crow_marks:
+		_draw_crow(canvas, _get_iso_sticker_quad(spot.x, floori(spot.y / 3.0), spot.y % 3, STICKER_MARGIN), spot.y)
+	if _is_mirrored:
+		_draw_mirror(canvas)
+
+
+## The face turns grey, a yellow eye with a slit looks from its middle.
+func _draw_gaze(canvas: CanvasItem, face: int) -> void:
+	var ring := PackedVector2Array()
+	for corner: Vector2i in [Vector2i(0, 0), Vector2i(0, 2), Vector2i(2, 2), Vector2i(2, 0)]:
+		ring.append(_get_iso_sticker_quad(face, corner.x, corner.y, 0.0)[ring.size()])
+	canvas.draw_colored_polygon(ring, Color("#8E9088", 0.42))
+	ring.append(ring[0])
+	canvas.draw_polyline(ring, VintageTheme.INK, 8.0, true)
+	canvas.draw_polyline(ring, Color("#E9DF58"), 3.6, true)
+	var center := ring[0].lerp(ring[2], 0.22) # the badge of the lock is in the middle
+	var lid := PackedVector2Array()
+	for i in range(24):
+		var a := TAU * i / 24.0
+		lid.append(center + Vector2(cos(a) * 25.0, sin(a) * 14.0 * (1.0 - 0.45 * absf(cos(a)))))
+	canvas.draw_colored_polygon(lid, Color("#F4EC7A"))
+	lid.append(lid[0])
+	canvas.draw_polyline(lid, VintageTheme.INK, 3.6, true)
+	canvas.draw_circle(center, 9.0, Color("#C98A2E"))
+	canvas.draw_colored_polygon(PackedVector2Array([center + Vector2(0, -11), center + Vector2(3.4, 0), center + Vector2(0, 11), center + Vector2(-3.4, 0)]), VintageTheme.INK)
+
+
+## A crow sits on a cell and hides it.
+func _draw_crow(canvas: CanvasItem, quad: PackedVector2Array, look: int) -> void:
+	canvas.draw_colored_polygon(quad, Color("#1B1E2E", 0.62))
+	canvas.draw_polyline(PackedVector2Array([quad[0], quad[1], quad[2], quad[3], quad[0]]), VintageTheme.INK, 3.0, true)
+	var side := 1.0 if look % 2 == 0 else -1.0
+	var on := Transform2D(0.0, Vector2(side, 1), 0.0, (quad[0] + quad[1] + quad[2] + quad[3]) * 0.25)
+	var feather := Color("#2B3048")
+	for x: float in [-4.0, 4.0]:
+		canvas.draw_line(on * Vector2(x, 10), on * Vector2(x + 2, 19), Color("#D9962E"), 2.6, true)
+	for part: Array in [
+		[PackedVector2Array([Vector2(-10, 2), Vector2(-27, 13), Vector2(-24, 17), Vector2(-6, 12)]), feather.darkened(0.25)],
+		[PackedVector2Array([Vector2(12, -15), Vector2(25, -10), Vector2(12, -7)]), Color("#E0A33A")],
+		[PackedVector2Array([Vector2(-14, 2), Vector2(-8, -8), Vector2(0, -12), Vector2(3, -20), Vector2(10, -22), Vector2(16, -17), Vector2(16, -9), Vector2(13, 2), Vector2(6, 11), Vector2(-5, 13), Vector2(-12, 9)]), feather],
+		[PackedVector2Array([Vector2(-4, -5), Vector2(7, -1), Vector2(-2, 7), Vector2(-17, 9)]), feather.lightened(0.16)],
+	]:
+		var shape := on * (part[0] as PackedVector2Array)
+		canvas.draw_colored_polygon(shape, part[1])
+		shape.append(shape[0])
+		canvas.draw_polyline(shape, VintageTheme.INK, 2.4, true)
+	canvas.draw_circle(on * Vector2(10, -15), 3.0, Color("#FFD84A"))
+	canvas.draw_circle(on * Vector2(11, -15), 1.4, VintageTheme.INK)
+
+
+## Two arrows that point against each other: this move goes the other way round.
+func _draw_mirror(canvas: CanvasItem) -> void:
+	var center := _project_point_3d(Vector3(-1.5, 1.5, -1.5)) * 1.045 + Vector2(0, -24)
+	var box := PackedVector2Array([center + Vector2(0, -24), center + Vector2(38, 0), center + Vector2(0, 24), center + Vector2(-38, 0)])
+	canvas.draw_colored_polygon(box, Color("#5B2F8E"))
+	box.append(box[0])
+	canvas.draw_polyline(box, VintageTheme.INK, 7.0, true)
+	canvas.draw_polyline(box, Color("#FFD84A"), 2.8, true)
+	for row: Array in [[-5.5, 1.0], [5.5, -1.0]]:
+		var y: float = row[0]
+		var way: float = row[1]
+		canvas.draw_line(center + Vector2(-13 * way, y), center + Vector2(8 * way, y), Color("#FFF1C4"), 3.4, true)
+		canvas.draw_colored_polygon(PackedVector2Array([center + Vector2(16 * way, y), center + Vector2(6 * way, y - 6), center + Vector2(6 * way, y + 6)]), Color("#FFF1C4"))
+
+
+func play_swaps(pairs: Array) -> void:
+	for pair: Dictionary in pairs:
+		var face := int(pair["face"])
+		var cells: Array = [int(pair["a"]), int(pair["b"])]
+		_pulse_pattern_cells(face, cells, Color("#E58BFF", 0.85), 0.0, 1.14)
+		_spawn_retro_sparkles(_get_cells_centroid_iso(face, cells), Color("#E58BFF"), 6, 26.0)
+
+
+func play_theft(face: int, index: int, item_id: String, label: String = "УКРАДЕНО") -> void:
+	if not face in CubeLogic.VISIBLE_FACES:
+		return
+	var at := _get_cells_centroid_iso(face, [index])
+	_pulse_pattern_cells(face, [index], Color("#FF4757", 0.85), 0.0, 1.14)
+	_spawn_retro_sparkles(at, Color("#FFD84A"), 5, 24.0)
+	_spawn_score_popup(at, label, Color("#FF8A6B"), item_id)
+
+
+## The combination that the werewolf has eaten.
+func play_devoured(pattern: Dictionary) -> void:
+	var face := int(pattern["face"])
+	_pulse_pattern_cells(face, pattern["cells"], Color("#FF3B3B", 0.90), 0.0, 1.10)
+	_spawn_score_popup(_get_cells_centroid_iso(face, pattern["cells"]), "СЪЕДЕНО", Color("#FF6B5E"))
+	shake_requested.emit(6.0, 10.0)
 
 
 func _draw_debuff_cross(canvas: CanvasItem, pts: PackedVector2Array) -> void:

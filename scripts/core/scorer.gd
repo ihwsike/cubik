@@ -106,6 +106,8 @@ static func evaluate(cube: CubeLogic, run_mgr: RunManager = null, score_single_c
 		for cell_i in range(CubeLogic.CELLS_PER_FACE):
 			face_stickers.append(cube.get_cell_sticker(face, cell_i))
 			face_cell_bonuses[cell_i] = cube.get_cell_chip_bonus(face, cell_i)
+			if BossTricks.is_cell_covered(cube, run_mgr, face, cell_i):
+				face_cells[cell_i] = CubeLogic.COLOR_EMPTY # a bandage or a crow is on it
 		var face_res := _evaluate_face(face, face_cells, debuffed_color, score_single_cells, run_mgr, face_stickers, face_cell_bonuses)
 		var face_highlight: Array[int] = []
 		debuffed_count += int(face_res["debuffed_count"])
@@ -184,7 +186,7 @@ static func _evaluate_face(
 				continue
 			if int(st.get("timer", 0)) <= 0:
 				continue
-			if debuffed_color >= 0 and f[idx] == debuffed_color:
+			if f[idx] == CubeLogic.COLOR_EMPTY or (debuffed_color >= 0 and f[idx] == debuffed_color):
 				continue
 			prism_indices.append(idx)
 

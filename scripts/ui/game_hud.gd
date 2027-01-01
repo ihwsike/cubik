@@ -91,6 +91,7 @@ var _composition_panel: PanelContainer
 var _legend_fold: PaperFold
 var _composition_fold: PaperFold
 var _log_fold: PaperFold
+var _turn_clock: HudDetails.TurnClock
 var _posters: WantedPosters
 var _stage_path: HudDetails.StagePath
 var _target_bar: HudDetails.TargetBar
@@ -457,7 +458,7 @@ func _build_dynamic_run_ui() -> void:
 	_boss_banner_label.add_theme_constant_override("line_spacing", 2)
 	_boss_banner_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_boss_banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_boss_banner_label.text = "БОСС: Белая грань"
+	_boss_banner_label.text = "БОСС: Скелет"
 	_boss_banner_label.add_theme_font_size_override("font_size", VintageTheme.SIZE_SMALL)
 	_boss_banner_label.add_theme_font_override("font", VintageTheme.PIXEL_BOLD)
 	_boss_banner_label.add_theme_color_override("font_color", Color("#F5F6FA"))
@@ -1254,8 +1255,8 @@ func update_run_stats(run_mgr: RunManager, score: int, target: int, moves_left: 
 		Color(1, 1, 1, 0.45) if pairs_off else Color.WHITE
 	)
 
-	boss_avatar_panel.update_from_run(run_mgr, score, target, _last_boss_cube)
-	_posters.show_stage(run_mgr.current_stage, run_mgr.is_boss_level())
+	boss_avatar_panel.update_from_run(run_mgr, score, target, _last_boss_cube, moves_left)
+	_posters.show_run(run_mgr)
 	combo_log_panel.reset_size.call_deferred()
 	if run_mgr.is_boss_level():
 		var boss := run_mgr.get_boss_info(run_mgr.current_stage, _last_boss_cube)
@@ -1333,6 +1334,17 @@ func _add_top_bar_details() -> void:
 	score_label.get_parent().add_child(_target_bar)
 	_move_stones = HudDetails.MoveStones.new()
 	moves_label.get_parent().add_child(_move_stones)
+	_turn_clock = HudDetails.TurnClock.new()
+	_turn_clock.position = Vector2(362, 172)
+	$Root.add_child(_turn_clock)
+	$Root.move_child(_turn_clock, result_overlay.get_index())
+
+
+## The pocket watch on the mat: seconds left for the move.
+func show_turn_clock(is_shown: bool, left: float, total: float) -> void:
+	_turn_clock.visible = is_shown
+	if is_shown:
+		_turn_clock.show_time(left, total)
 
 
 func _play_banner_entrance() -> void:
@@ -1684,6 +1696,8 @@ func _format_combo_log(eval_result: Dictionary) -> Array[Dictionary]:
 			"×" + _fmt_mult_bb("+%s" % Scorer.format_mult(mult_val)) if mult_val > 0.01 else "",
 		]})
 
+	if eval_result.has("boss_note"):
+		lines.append({"text": "[color=#9E2A1C][b]%s[/b][/color]" % eval_result["boss_note"]})
 	var debuffed_cnt: int = int(eval_result.get("debuffed_count", 0))
 	if lines.is_empty():
 		lines.append({"text": "[color=#5D422A]Нет собранных комбинаций (0 очков)[/color]"})
@@ -1797,7 +1811,8 @@ func update_cube_composition(cube: CubeLogic, run_mgr: RunManager) -> void:
 		var is_deb := (run_mgr != null and run_mgr.is_cell_debuffed(cid))
 		count_lbl.text = ("×%d ✕" % cnt) if is_deb else ("×%d" % cnt)
 		count_lbl.add_theme_color_override("font_color", VintageTheme.INK_CRIMSON if is_deb else VintageTheme.INK_DEEP)
-		color_lbl.text = "ВЫЦВЕЛ" if is_deb else ("Цв. %d" % c_lvl)
+		var debuff_name := "ВЫПИТ" if run_mgr != null and run_mgr.has_active_boss_modifier(RunManager.MOD_DRAIN) else "ВЫЦВЕЛ"
+		color_lbl.text = debuff_name if is_deb else ("Цв. %d" % c_lvl)
 		face_lbl.text = "Стор. %d" % f_lvl
 		color_lbl.add_theme_color_override("font_color", VintageTheme.INK_CRIMSON if is_deb else (VintageTheme.INK_EMERALD if c_lvl > 1 else VintageTheme.INK_MUTED))
 		face_lbl.add_theme_color_override("font_color", VintageTheme.INK_GOLD if f_lvl > 1 else VintageTheme.INK_MUTED)
@@ -2520,7 +2535,7 @@ class _CoinIconControl extends Control:
 class _StageProgressWidget extends Control:
 	var _current_level: int = 1
 	var _current_cleared: bool = true
-	var _boss_name: String = "Белая грань"
+	var _boss_name: String = "Скелет"
 	var _boss_color: Color = Color("#F5F5F5")
 
 	func configure(current_level: int, current_cleared: bool, boss_name: String, boss_color: Color) -> void:

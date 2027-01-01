@@ -1,5 +1,5 @@
 extends ToonBoss
-## "Зелёная грань": a greedy goblin, the guard of a dungeon. One hand taps the shoulder with a
+## A greedy goblin, the guard of a dungeon. One hand taps the shoulder with a
 ## club, the other one flips a coin.
 
 const SKIN := Color("#8DB25A")

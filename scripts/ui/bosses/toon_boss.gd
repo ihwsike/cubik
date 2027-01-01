@@ -104,6 +104,11 @@ func _ready() -> void:
 	_picture.centered = false
 	_picture.position = AREA.position
 	_picture.texture = _view.get_texture()
+	# Colours in a transparent viewport are already multiplied by their alpha: without this
+	# everything see-through (smoke, glow, the trace of a sword) would turn grey.
+	var premultiplied := CanvasItemMaterial.new()
+	premultiplied.blend_mode = CanvasItemMaterial.BLEND_MODE_PREMULT_ALPHA
+	_picture.material = premultiplied
 	add_child(_picture)
 	get_viewport().size_changed.connect(_match_screen)
 	_match_screen()
@@ -170,6 +175,11 @@ func hit(power: float) -> void:
 		var full := _full_reach(_hoses[i])
 		_limb_tween.tween_property(_hoses[i], "reach", full * lerpf(0.88, 0.6, strength), 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		_limb_tween.tween_property(_hoses[i], "reach", full, 0.8).set_delay(0.25 + 0.05 * i).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func act() -> void:
+	if not is_defeated and rise > 0.6:
+		_gag_time = 0.0
 
 
 func set_mood(new_mood: Mood) -> void:
@@ -263,7 +273,8 @@ func _draw_frame(delta: float) -> void:
 	for hose in _hoses:
 		hose.pose(delta)
 	for layer in _painted:
-		layer.queue_redraw()
+		if not layer.has_meta("turn") or Engine.get_process_frames() % 2 == int(layer.get_meta("turn")):
+			layer.queue_redraw()
 	_view.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
@@ -422,6 +433,24 @@ func ink_line(c: Node2D, points: PackedVector2Array, width: float, closed: bool 
 	if not closed:
 		c.draw_circle(points[0], width * 0.5, color)
 		c.draw_circle(points[-1], width * 0.5, color)
+
+
+## A smooth band along a line that gets thinner or wider. One draw call, without gaps at the bends.
+func ribbon(c: Node2D, line: PackedVector2Array, from_width: float, to_width: float, color: Color) -> void:
+	var count := line.size()
+	if count < 2:
+		return
+	var points := PackedVector2Array()
+	var order := PackedInt32Array()
+	for i in range(count):
+		var side := (line[mini(i + 1, count - 1)] - line[maxi(i - 1, 0)]).orthogonal().normalized() * lerpf(from_width, to_width, i / (count - 1.0)) * 0.5
+		points.append(line[i] + side)
+		points.append(line[i] - side)
+		if i > 0:
+			order.append_array([i * 2 - 2, i * 2 - 1, i * 2, i * 2 - 1, i * 2 + 1, i * 2])
+	RenderingServer.canvas_item_add_triangle_array(c.get_canvas_item(), order, points, PackedColorArray([color]))
+	c.draw_circle(line[0], from_width * 0.5, color)
+	c.draw_circle(line[-1], to_width * 0.5, color)
 
 
 static func ellipse(center: Vector2, radius: Vector2, tilt: float = 0.0) -> PackedVector2Array:

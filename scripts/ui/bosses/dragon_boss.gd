@@ -1,5 +1,5 @@
 extends ToonBoss
-## "Красная грань": a red dragon. Its long neck leans out of the card towards the cube and its
+## A red dragon. Its long neck leans out of the card towards the cube and its
 ## tail lies on the mat. Signature move: breathes fire over the table.
 
 const SKIN := Color("#D2503C")

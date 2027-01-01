@@ -1,5 +1,5 @@
 extends ToonBoss
-## "Синяя грань": a bluish ghost in a bowler hat. It never touches the window sill, and its
+## A bluish ghost in a bowler hat. It never touches the window sill, and its
 ## iron ball swings on a short chain over the edge of the card. Signature move: BOO!
 ## Angry, it turns into a real horror: hollow burning eyes, fangs, claws and a cold flame.
 
@@ -63,7 +63,7 @@ func _animate() -> void:
 	_chain.speed = 2.2
 	_chain.root_shift = _float() + body_pose().origin
 	# After the "boo" it fades and comes back.
-	_picture.self_modulate.a = 0.94 - 0.55 * gag_wave(0.72, 1.0)
+	_picture.self_modulate = Color.WHITE * (0.94 - 0.55 * gag_wave(0.72, 1.0)) # all channels: see ToonBoss._ready()
 
 
 ## A cold flame around the angry ghost.

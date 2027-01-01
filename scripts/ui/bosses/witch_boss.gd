@@ -1,5 +1,5 @@
 extends ToonBoss
-## "Оранжевая грань": a beautiful and haughty witch in purple with long orange hair, a wand and a potion.
+## A beautiful and haughty witch in purple with long orange hair, a wand and a potion.
 ## Anger turns her into an old hag behind a puff of smoke. A beaten hag has no strength to change back.
 ## Signature move: she waves the wand, stars fly over her hat into the flask and the potion changes colour.
 
